@@ -28,7 +28,19 @@ Aplikasi desktop simulasi dan latihan **Ultrasonic Testing (UT / NDT)** berbasis
 
 ---
 
-## Prasyarat (Prerequisites)
+## Cara Menjalankan
+
+### Opsi A — Download Langsung File `.exe` (Windows x64, Tanpa Install Rust)
+
+1. Buka halaman **[GitHub Releases](https://github.com/dead14/ut-ndt-studio/releases/latest)** atau download langsung **[UT-Studio-v1.0.0-windows-x64.exe](https://github.com/dead14/ut-ndt-studio/releases/download/v1.0.0/UT-Studio-v1.0.0-windows-x64.exe)**.
+2. Klik dua kali file `.exe` tersebut untuk langsung menjalankan aplikasi.
+3. *(Opsional)* Jika muncul peringatan **Windows SmartScreen** karena binary belum di-code-sign, klik **More info** → **Run anyway**.
+
+---
+
+### Opsi B — Build & Jalankan dari Source Code
+
+#### 1. Prasyarat (Prerequisites)
 
 Pastikan sudah terinstal:
 
@@ -46,18 +58,14 @@ Pastikan sudah terinstal:
      xcode-select --install
      ```
 
----
-
-## Cara Menjalankan
-
-### 1. Clone Repository
+#### 2. Clone Repository
 
 ```bash
 git clone https://github.com/dead14/ut-ndt-studio.git
 cd ut-ndt-studio
 ```
 
-### 2. Jalankan Aplikasi (Disarankan Mode Release)
+#### 3. Jalankan Aplikasi (Disarankan Mode Release)
 
 Mode `--release` sangat disarankan agar animasi 3D dan simulasi A-Scan berjalan mulus:
 
@@ -67,7 +75,7 @@ cargo run --release
 
 *(Untuk mode development / compile lebih cepat saat mengedit kode, bisa jalankan `cargo run`)*
 
-### 3. Build File Executable Standalone
+#### 4. Build File Executable Standalone
 
 Jika ingin menghasilkan file binary siap pakai tanpa perlu menjalankan `cargo run` lagi:
 
@@ -81,7 +89,7 @@ Hasil build akan berada di:
 
 Kamu bisa langsung klik dua kali file `ut_simulator.exe` tersebut untuk menjalankan aplikasi.
 
-### Opsi CLI Tambahan
+#### Opsi CLI Tambahan
 
 Mengambil screenshot otomatis lalu menutup aplikasi:
 

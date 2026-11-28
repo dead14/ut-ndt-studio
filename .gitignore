@@ -1,0 +1,20 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Local machine-specific Cargo toolchain & helper tools
+/.cargo/
+/tools/
+
+# Temporary screenshots & build harness files
+/shots/
+ut_screenshot.png
+mechanics.json
+MECHANICS.md
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/

@@ -1,40 +1,39 @@
-# UT Studio — 3D Ultrasonic NDT Training Workstation *(BETA — 100% Free & Open Source)*
+# UT Studio — Realistic 3D Ultrasonic NDT & EPOCH XT Workstation *(v2.0 Beta — 100% Free & Open Source)*
 
-> [!WARNING]
-> **Status Proyek: BETA (Gratis / Free & Open Source)**
+> [!NOTE]
+> **Status Proyek: v2.0 BETA (100% Gratis / Free & Open Source)**
 >
-> Aplikasi ini masih dalam tahap **pengembangan awal (Beta)**:
-> - **Visualisasi 3D**: Masih terdapat banyak ketidakakuratan pada geometri 3D, posisi probe, dan tampilan berkas gelombang.
-> - **Fisika Ultrasonik (UT)**: Simulasi fisika akustik, refleksi, atenuasi, kalibrasi, serta kurva DAC masih memiliki penyederhanaan dan beberapa kekeliruan dibandingkan kondisi inspeksi nyata di lapangan.
-> - **Tujuan Penggunaan**: Hanya untuk media belajar & latihan simulasi — **bukan** acuan resmi pengujian/sertifikasi NDT lapangan.
-> - **Pengembangan Berkelanjutan**: Proyek ini akan **terus di-update** secara berkala untuk memperbaiki model 3D, akurasi fisika UT, dan menambah fitur baru — dan **dipastikan tetap 100% GRATIS (Free)**.
-> - Masukan, koreksi teknis dari rekan-rekan NDT/UT Inspector, dan laporan bug sangat diterima melalui tab **[Issues](https://github.com/dead14/ut-ndt-studio/issues)**!
+> Versi **v2.0 Beta** ini merupakan perombakan total (*major physics & UI overhaul*) untuk mendekati perilaku fisik alat **Olympus / Panametrics-NDT EPOCH XT** asli dan standar blok kalibrasi **ISO 2400 (V1)**, **ISO 7963 (V2)**, **ASME Section V**, serta **ASME B36.10M**.
+> - Walaupun akurasi geometri 3D dan fisika UT sudah jauh ditingkatkan, aplikasi ini masih berstatus **Beta** untuk media belajar/latihan simulasi (bukan acuan sertifikasi pengujian lapangan resmi) dan **akan terus di-update secara berkala serta tetap 100% GRATIS**.
+> - Masukan & koreksi teknis dari rekan-rekan NDT/UT Level I–III sangat diterima di tab **[Issues](https://github.com/dead14/ut-ndt-studio/issues)**!
 
-Aplikasi desktop simulasi dan latihan **Ultrasonic Testing (UT / NDT)** berbasis **Rust** dan **egui (`eframe`)** dengan tampilan interaktif **3D + 2D** serta instrumen flaw detector digital (**Digital XT Pro**, **Digital UT-3**, dan **Analog UT-7**).
+Aplikasi desktop simulasi **Ultrasonic Testing (UT / NDT)** berbasis **Rust** dan **egui (`eframe`)** dengan antarmuka **Modern Dark Studio**, tampilan interaktif **3D + 2D**, serta replika panel depan **Olympus EPOCH XT**.
 
-![UT Studio Screenshot](docs/screenshot.png)
+![UT Studio v2.0 Screenshot](docs/screenshot.png)
 
 ---
 
-## Fitur Utama (Versi Beta)
+## Pembaruan Utama di v2.0 Beta
 
-- **Mode Inspeksi Lengkap**:
-  - **Standard UT** (Pulse-Echo, Through-Transmission, Tandem Pitch-Catch)
-  - **TOFD** (*Time of Flight Diffraction*)
-  - **AUT Strip** (*Automated Ultrasonic Testing* Strip Chart & Color Maps)
-  - **RAST** (*Real-time Angle/Range Scan*)
-  - **TKY Joint** (Inspeksi sambungan pipa T/K/Y)
-- **Blok Kalibrasi Standar ISO & ASME**:
-  - **V1 (ISO 2400 / IIW-1)** — `300 × 100 × 25 mm`, kuadran `R100`, insert Perspex `Ø50 mm`, lubang SDH `Ø1.5 mm`, step `85/91/100 mm`
-  - **V2 (ISO 7963 / IIW-2)** — busur konsentris `R25` & `R50`, lubang `Ø5 mm`
-  - **ASME Section V Basic Block** — lubang SDH `1/4T`, `1/2T`, `3/4T` + notch OD/ID untuk pembuatan kurva **DAC** manual
-  - **Step Wedge (5–25 mm)** — kalibrasi probe lurus `0°`
-- **Spesimen 3D Interaktif**:
-  - `Pipe Cylinder (Weld)`, `Pipe Cylinder (No Weld)`, `Elbow 90°`, `Elbow 45°`, `Pipe TEE`, dan `Flat Plate (Weld)`
-  - Mendukung tampilan **Split 3D + 2D**, **3D Specimen**, atau **2D Cross-Section**, lengkap dengan slider **X-Ray** dan **Wireframe**
-- **Probe & Simulasi Fisika Akustik *(terus disempurnakan)***:
-  - Probe `0°` (Longitudinal, `5920 m/s`), `45°`, `60°`, dan `70°` (Shear, `3251 m/s`) dengan wedge delay, beam spread, near-field Fresnel, serta atenuasi material
-  - Kalibrasi 2-titik (`CAL ZERO` & `CAL VEL`), pembuatan kurva **DAC** manual, **Gate 1 / Gate 2**, **Peak Memory**, **Freeze**, **Cap Damping**, dan **Training Lab**
+1. **Replika Autentik Olympus EPOCH XT**:
+   - Layar VGA dengan *dotted graticule* `10 × 5` divisi, gelombang A-Scan hijau bergetar *real-time* **60 FPS** sesuai **PRF (`10–1000 Hz`)**, *carrier* RF multi-siklus *6× supersampled*, serta *grass* (derau butir material) dinamis.
+   - Susunan tombol fisik autentik: navigasi *diamond* hijau (`▲ ▼ ◄ ►` + `ENTER`), `GAIN` (siklus langkah `0.1 / 0.5 / 1.0 / 2.0 / 6.0 dB` & `REF GAIN`), `FREEZE`, `PEAK MEM`, `CAL` (`CAL ZERO` & `CAL VEL` 2-titik), `VEL / REJECT`, `2ND F`, `ZERO / ZOOM`, `GATES`, `PULSER` (`50–475 V`, *Damping* `50/63/150/400 Ω`), `RCVR` (pita filter `0.2–10.0`, `1.5–8.5`, `0.5–4.0`, `5.0–15.0`, `2.0–21.5 MHz` & `Full / Half+ / Half- / RF`), serta `MEAS SETUP` (**DAC**, **TCG**, dan **Echo-to-Echo**).
+   - Mendukung *Mouse Scroll Wheel* langsung di atas layar LCD layaknya memutar *thumbwheel* EPOCH XT asli.
+2. **Fisika Couplant, Impedansi Akustik ($Z = \rho v$) & Hukum Snellius**:
+   - Pilihan **Couplant**: `Ultragel II`, `Glycerin` (*High-Z*), `Water`, `SAE 30 Oil`, hingga **`Dry / No Couplant (Air Gap)`** (saat tanpa couplant, *mismatch* impedansi udara memutus seluruh gema benda uji dan hanya menyisakan *Main Bang* / pantulan internal sepatu *wedge*!).
+   - Pengaruh tekanan tangan (*Hand Pressure*) dan kekasaran permukaan (*Surface Roughness Ra*).
+3. **Katalog Probe Olympus & Sepatu Wedge Lepas-Pasang**:
+   - Katalog transduser nyata: `A109S` (`5 MHz Ø12.7mm` tanpa sepatu), `A106S` (`2.25 MHz`), `V103` (`1 MHz Ø25.4mm`), `V202 + DLH-1` (`10 MHz` *Delay Line*), **`D790-SM` (`5 MHz` *Dual-Element TR* khusus korosi/ketebalan)**, `A540S` (`4 MHz` + sepatu Rexolite `ABWM 45°/60°/70°`), `A550S Mini` (`Ø6.35mm`), dan `A430S AWS`.
+   - Diameter kristal (`Ø5–28 mm`), frekuensi (`0.5–15 MHz`), dan **Sepatu Wedge** (`No Wedge`, `Delay Line`, `Dual Roof`, `Rexolite`, `Perspex`) dapat dikustomisasi — sudut bias otomatis dihitung dengan **Hukum Snellius** saat mengganti material!
+4. **Geometri Blok Kalibrasi 3D & 2D Akurat**:
+   - **IIW Type 1 / V1 (ISO 2400)**: `300 × 100 × 25 mm` dengan lubang tembus `Ø50 mm` (opsi *Open Hole* ASTM E164 atau *Perspex Plug* ISO 2400), lubang SDH `Ø1.5 mm`, slot resolusi `85 / 91 / 100 mm` di titik `200 mm`, dan kuadran `R100`.
+   - **V2 Miniature (ISO 7963)**: `75 × 43 mm` dengan busur `R25` & `R50`, sisi bawah miring garis singgung eksak, lubang referensi `Ø5 mm / Ø1.5 mm`, dan pilihan material **SS 304** atau **CS 1018**.
+   - **ASME Section V Basic Block (T-434.2.1)** & **5-Step Wedge (5–25 mm)**.
+   - **Corrosion & Pitting Step Block**: Dilengkapi mangkuk erosi (*wall thinning*), *Flat-Bottom Holes* (FBH), *ID Pitting*, lapisan cat (*Paint Coating* untuk latihan **Echo-to-Echo**), dan **Live Thickness B-Scan**.
+5. **Material Teknik, Tabel Pipa ASME B36.10M & Artificial Defect Lab**:
+   - **6 Material**: Carbon Steel 1018, Stainless Steel 304 (atenuasi & *grass* tinggi), Duplex 2205, Aluminum 6061, Inconel 625, dan Cast Iron.
+   - **ASME B36.10M Pipe Schedules**: `NPS 2"` s/d `NPS 24"` dengan `SCH 10`, `SCH 40/STD`, `SCH 80/XS`, `SCH 120`, `SCH 160`, `XXS`, atau ketebalan kustom.
+   - **Pembuat Cacat Buatan (*Artificial Defects*)**: Sidewall LOF, Root Crack, Incomplete Penetration, Porosity, Slag, Lamination, SDH, FBH, Pitting Corrosion, dan General Wall Loss.
 
 ---
 
@@ -42,7 +41,7 @@ Aplikasi desktop simulasi dan latihan **Ultrasonic Testing (UT / NDT)** berbasis
 
 ### Opsi A — Download Langsung File `.exe` (Windows x64, Tanpa Install Rust)
 
-1. Buka halaman **[GitHub Releases](https://github.com/dead14/ut-ndt-studio/releases/latest)** atau download langsung **[UT-Studio-v1.0.0-windows-x64.exe](https://github.com/dead14/ut-ndt-studio/releases/download/v1.0.0/UT-Studio-v1.0.0-windows-x64.exe)**.
+1. Buka halaman **[GitHub Releases](https://github.com/dead14/ut-ndt-studio/releases/latest)** atau download langsung **[UT-Studio-v2.0.0-beta-windows-x64.exe](https://github.com/dead14/ut-ndt-studio/releases/download/v2.0.0-beta/UT-Studio-v2.0.0-beta-windows-x64.exe)**.
 2. Klik dua kali file `.exe` tersebut untuk langsung menjalankan aplikasi.
 3. *(Opsional)* Jika muncul peringatan **Windows SmartScreen** karena binary belum di-code-sign, klik **More info** → **Run anyway**.
 
@@ -50,117 +49,34 @@ Aplikasi desktop simulasi dan latihan **Ultrasonic Testing (UT / NDT)** berbasis
 
 ### Opsi B — Build & Jalankan dari Source Code
 
-#### 1. Prasyarat (Prerequisites)
+#### 1. Prasyarat
+- **Git** — [git-scm.com](https://git-scm.com/)
+- **Rust & Cargo** — [rustup.rs](https://rustup.rs/)
+- **C/C++ Build Tools** (Visual Studio Build Tools C++ di Windows / `build-essential libgtk-3-dev` di Linux / Xcode CLT di macOS)
 
-Pastikan sudah terinstal:
-
-1. **Git** — [git-scm.com](https://git-scm.com/)
-2. **Rust & Cargo** (edisi 2021, disarankan Rust versi stabil terbaru) — instal via [rustup.rs](https://rustup.rs/)
-3. **C/C++ Build Tools** (dibutuhkan oleh Rust & GUI native):
-   - **Windows**: Instal [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (pilih workload **Desktop development with C++**), atau gunakan toolchain `x86_64-pc-windows-gnu` dengan MinGW-w64.
-   - **Linux (Ubuntu/Debian)**:
-     ```bash
-     sudo apt update
-     sudo apt install -y build-essential pkg-config libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev
-     ```
-   - **macOS**:
-     ```bash
-     xcode-select --install
-     ```
-
-#### 2. Clone Repository
-
+#### 2. Clone & Run (Mode Release)
 ```bash
 git clone https://github.com/dead14/ut-ndt-studio.git
 cd ut-ndt-studio
-```
-
-#### 3. Jalankan Aplikasi (Disarankan Mode Release)
-
-Mode `--release` sangat disarankan agar animasi 3D dan simulasi A-Scan berjalan mulus:
-
-```bash
 cargo run --release
 ```
 
-*(Untuk mode development / compile lebih cepat saat mengedit kode, bisa jalankan `cargo run`)*
-
-#### 4. Build File Executable Standalone
-
-Jika ingin menghasilkan file binary siap pakai tanpa perlu menjalankan `cargo run` lagi:
-
+#### 3. Build File Executable Standalone
 ```bash
 cargo build --release
 ```
-
-Hasil build akan berada di:
-- **Windows**: `target/release/ut_simulator.exe`
-- **Linux / macOS**: `target/release/ut_simulator`
-
-Kamu bisa langsung klik dua kali file `ut_simulator.exe` tersebut untuk menjalankan aplikasi.
-
-#### Opsi CLI Tambahan
-
-Mengambil screenshot otomatis lalu menutup aplikasi:
-
-```bash
-cargo run --release -- --screenshot preview.png
-```
+Hasil build tersedia di `target/release/ut_simulator.exe` (Windows) atau `target/release/ut_simulator` (Linux/macOS).
 
 ---
 
 ## Kontrol & Pintasan (Shortcuts)
 
-### Mouse
-| Area | Aksi | Fungsi |
-| :--- | :--- | :--- |
-| **3D Viewport** | `Left-Drag` | Putar kamera (Orbit 3D) |
-| **3D Viewport** | `Scroll` | Zoom in / out |
-| **3D Viewport** | `Right-Drag` / `Shift + Drag` | Geser posisi probe di spesimen 3D |
-| **2D Cross-Section** | `Left-Drag` | Geser posisi probe |
-| **2D Cross-Section** | `Right-Click` | Balik arah pancaran probe (Flip Direction) |
-
-### Keyboard
-| Tombol | Fungsi |
+| Area / Tombol | Fungsi |
 | :--- | :--- |
-| `←` / `→` | Geser TX probe pada penampang (atau posisi TKY) |
-| `↑` / `↓` | Geser posisi scan sepanjang keliling pipa/lasan |
-| `Shift + ←` / `→` | Geser RX probe (mode TOFD / Tandem / Through-Transmission) |
-| `F2` | Sembunyikan / tampilkan panel UT Flaw Detector |
-| `F3` | Aktifkan / matikan Cap Damping (`DAMP`) |
-| `F9` / `F10` | Simpan tangkapan layar ke `ut_screenshot.png` |
-
----
-
-## Alur Latihan Singkat (Quick Start)
-
-1. Pilih probe di sidebar kiri (`0°`, `45°`, `60°`, atau `70°`).
-2. Pilih blok kalibrasi (**V1**, **V2**, atau **Step Wedge**) untuk melakukan kalibrasi **Zero** dan **Velocity** menggunakan tombol `CAL Z/VEL` pada instrumen **Digital XT Pro**.
-3. Pindah ke blok **ASME** untuk membangun kurva **DAC** secara manual (`DAC SETUP` → `ADD PT` pada lubang `1/4T`, `1/2T`, `3/4T`).
-4. Pilih spesimen uji di bar atas (misal `Pipe Cylinder (Weld)`, `Elbow 90°`, `Flat Plate (Weld)`) dan mulai inspeksi cacat las!
-
----
-
-## Struktur Proyek
-
-```text
-ut-ndt-studio/
-├── Cargo.toml           # Konfigurasi paket & dependensi Rust
-├── Cargo.lock           # Lockfile dependensi
-├── docs/
-│   └── screenshot.png   # Tangkapan layar aplikasi
-└── src/
-    ├── main.rs          # Entry point aplikasi & konfigurasi window eframe
-    ├── model.rs         # Model data probe, spesimen, blok kalibrasi, dan state simulasi
-    ├── physics.rs       # Mesin fisika ultrasonik (A-Scan, TOFD, AUT Strip, refleksi, DAC)
-    ├── instrument_xt.rs # Panel instrumen UT Digital XT Pro & kalibrasi 2-titik
-    ├── viewer3d.rs      # Renderer 3D spesimen, blok kalibrasi, dan berkas gelombang
-    └── ui.rs            # Antarmuka utama, kontrol keyboard/mouse, dan Training Lab
-```
-
----
-
-## Troubleshooting
-
-- **Gagal link / missing `link.exe` di Windows**: Pastikan **Visual Studio Build Tools (C++ workload)** sudah terinstal, atau aktifkan toolchain GNU (`rustup default stable-x86_64-pc-windows-gnu`) beserta MinGW-w64.
-- **Layar hitam / error OpenGL**: Pastikan driver GPU sudah diperbarui (aplikasi menggunakan rendering grafis OpenGL melalui `eframe`/`glow`).
+| **3D Viewport (`Left-Drag` / `Scroll`)** | Putar kamera 3D (Orbit) / Zoom |
+| **3D Viewport (`Right-Drag` / `Shift+Drag`)** | Geser posisi probe langsung di permukaan 3D |
+| **2D Cross-Section (`Left-Drag` / `Right-Click`)** | Geser posisi probe / Balik arah hadap probe |
+| **EPOCH XT LCD (`Scroll` / `Click` / `Drag`)** | Putar nilai parameter aktif / Pilih sel parameter / Geser posisi Gate 1 |
+| `←` / `→` / `↑` / `↓` | Geser probe aksial / keliling pipa (`Shift + ←/→` untuk RX probe) |
+| `Space` | Freeze / Live A-Scan |
+| `F2` / `F3` / `F10` | Toggle dock EPOCH XT / Toggle Cap Damping / Simpan Screenshot |

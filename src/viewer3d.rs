@@ -1,6 +1,8 @@
 use crate::model::*;
-use crate::physics::SimFrame;
-use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke};
+use crate::physics::{corrosion_block_profile_at, SimFrame};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke,
+};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 #[derive(Clone, Copy, Debug)]
@@ -34,7 +36,9 @@ impl V3 {
         )
     }
     fn len(self) -> f32 {
-        (self.x * self.x + self.y * self.y + self.z * self.z).sqrt().max(1e-6)
+        (self.x * self.x + self.y * self.y + self.z * self.z)
+            .sqrt()
+            .max(1e-6)
     }
     fn norm(self) -> Self {
         self.scale(1.0 / self.len())
@@ -80,12 +84,15 @@ impl Camera3D {
             return None;
         }
         let s = self.focal / c.z;
-        Some((Pos2::new(self.center.x + c.x * s, self.center.y - c.y * s), c.z))
+        Some((
+            Pos2::new(self.center.x + c.x * s, self.center.y - c.y * s),
+            c.z,
+        ))
     }
 }
 
 struct DrawQuad {
-    pts: [Pos2; 4],
+    pts: Vec<Pos2>,
     depth: f32,
     fill: Color32,
     stroke: Stroke,
@@ -101,14 +108,13 @@ struct Scene3D {
 impl Scene3D {
     fn new(wireframe: bool) -> Self {
         Self {
-            quads: Vec::with_capacity(2800),
+            quads: Vec::with_capacity(3600),
             wireframe,
             key_light: V3::new(0.38, 0.78, -0.50).norm(),
             fill_light: V3::new(-0.55, 0.25, -0.60).norm(),
         }
     }
 
-    /// Adds a shaded quad with smooth-normal lighting, optional back-face culling, and depth bias.
     #[allow(clippy::too_many_arguments)]
     fn add_quad_smooth(
         &mut self,
@@ -134,7 +140,6 @@ impl Scene3D {
         }
 
         let face_n = c1.sub(c0).cross(c2.sub(c0)).norm();
-        // Camera looks along +Z; front-facing points toward -Z (view vector is (0,0,-1))
         let view = V3::new(0.0, 0.0, -1.0);
         let n_cam = if let Some(wn) = smooth_normal_world {
             cam.transform_dir(wn)
@@ -146,41 +151,62 @@ impl Scene3D {
             return;
         }
 
-        let n_shade = if n_cam.dot(view) < 0.0 { n_cam.scale(-1.0) } else { n_cam };
+        let n_shade = if n_cam.dot(view) < 0.0 {
+            n_cam.scale(-1.0)
+        } else {
+            n_cam
+        };
         let ndl_key = n_shade.dot(self.key_light).max(0.0);
         let ndl_fill = n_shade.dot(self.fill_light).max(0.0);
         let rim = (1.0 - n_shade.dot(view).abs()).powf(2.4) * 0.20;
 
         let half_key = self.key_light.add(view).norm();
         let spec = if metallic {
-            n_shade.dot(half_key).max(0.0).powf(26.0) * 95.0
+            n_shade.dot(half_key).max(0.0).powf(28.0) * 92.0
         } else {
-            n_shade.dot(half_key).max(0.0).powf(10.0) * 32.0
+            n_shade.dot(half_key).max(0.0).powf(11.0) * 30.0
         };
 
-        let shade = (0.26 + 0.68 * ndl_key + 0.24 * ndl_fill + rim).clamp(0.22, 1.25);
+        let shade = (0.28 + 0.66 * ndl_key + 0.24 * ndl_fill + rim).clamp(0.22, 1.25);
 
         let r = (base.r() as f32 * shade + spec).clamp(0.0, 255.0) as u8;
         let g = (base.g() as f32 * shade + spec).clamp(0.0, 255.0) as u8;
         let b = (base.b() as f32 * shade + spec).clamp(0.0, 255.0) as u8;
         let a = (alpha * base.a() as f32).clamp(24.0, 255.0) as u8;
 
-        let p0 = Pos2::new(cam.center.x + c0.x * cam.focal / c0.z, cam.center.y - c0.y * cam.focal / c0.z);
-        let p1 = Pos2::new(cam.center.x + c1.x * cam.focal / c1.z, cam.center.y - c1.y * cam.focal / c1.z);
-        let p2 = Pos2::new(cam.center.x + c2.x * cam.focal / c2.z, cam.center.y - c2.y * cam.focal / c2.z);
-        let p3 = Pos2::new(cam.center.x + c3.x * cam.focal / c3.z, cam.center.y - c3.y * cam.focal / c3.z);
+        let p0 = Pos2::new(
+            cam.center.x + c0.x * cam.focal / c0.z,
+            cam.center.y - c0.y * cam.focal / c0.z,
+        );
+        let p1 = Pos2::new(
+            cam.center.x + c1.x * cam.focal / c1.z,
+            cam.center.y - c1.y * cam.focal / c1.z,
+        );
+        let p2 = Pos2::new(
+            cam.center.x + c2.x * cam.focal / c2.z,
+            cam.center.y - c2.y * cam.focal / c2.z,
+        );
+        let p3 = Pos2::new(
+            cam.center.x + c3.x * cam.focal / c3.z,
+            cam.center.y - c3.y * cam.focal / c3.z,
+        );
 
         let depth = 0.25 * (c0.z + c1.z + c2.z + c3.z) + depth_bias;
         let fill = Color32::from_rgba_unmultiplied(r, g, b, a);
         let stroke = if self.wireframe {
-            Stroke::new(0.65_f32, Color32::from_rgba_unmultiplied(180, 215, 250, 125))
+            Stroke::new(0.65_f32, Color32::from_rgba_unmultiplied(120, 200, 255, 115))
         } else if let Some(oc) = outline {
-            Stroke::new(0.9_f32, oc)
+            Stroke::new(0.85_f32, oc)
         } else {
             Stroke::NONE
         };
+        let pts = if (p0.x - p3.x).abs() < 0.05 && (p0.y - p3.y).abs() < 0.05 {
+            vec![p0, p1, p2]
+        } else {
+            vec![p0, p1, p2, p3]
+        };
         self.quads.push(DrawQuad {
-            pts: [p0, p1, p2, p3],
+            pts,
             depth,
             fill,
             stroke,
@@ -205,7 +231,10 @@ impl Scene3D {
         outline: Option<Color32>,
     ) {
         let p = |sx: f32, sy: f32, sz: f32| -> V3 {
-            origin.add(ux.scale(sx * hx)).add(uy.scale(sy * hy)).add(uz.scale(sz * hz))
+            origin
+                .add(ux.scale(sx * hx))
+                .add(uy.scale(sy * hy))
+                .add(uz.scale(sz * hz))
         };
         self.add_quad_smooth(cam, p(-1.0, -1.0, 1.0), p(1.0, -1.0, 1.0), p(1.0, 1.0, 1.0), p(-1.0, 1.0, 1.0), Some(uz), col, alpha, metallic, false, depth_bias, outline);
         self.add_quad_smooth(cam, p(-1.0, -1.0, -1.0), p(-1.0, 1.0, -1.0), p(1.0, 1.0, -1.0), p(1.0, -1.0, -1.0), Some(uz.scale(-1.0)), col, alpha, metallic, false, depth_bias, outline);
@@ -215,24 +244,129 @@ impl Scene3D {
         self.add_quad_smooth(cam, p(-1.0, -1.0, -1.0), p(-1.0, -1.0, 1.0), p(-1.0, 1.0, 1.0), p(-1.0, 1.0, -1.0), Some(ux.scale(-1.0)), col, alpha, metallic, false, depth_bias, outline);
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn add_cylinder(
+        &mut self,
+        cam: &Camera3D,
+        base_center: V3,
+        axis_up: V3,
+        axis_x: V3,
+        radius: f32,
+        height: f32,
+        segs: usize,
+        col: Color32,
+        alpha: f32,
+        metallic: bool,
+        depth_bias: f32,
+    ) {
+        let uy = axis_up.norm();
+        let ux = axis_x.norm();
+        let uz = ux.cross(uy).norm();
+        let top_c = base_center.add(uy.scale(height));
+        for i in 0..segs {
+            let a0 = (i as f32 / segs as f32) * TAU;
+            let a1 = ((i + 1) as f32 / segs as f32) * TAU;
+            let amid = 0.5 * (a0 + a1);
+            let r0 = ux.scale(a0.cos() * radius).add(uz.scale(a0.sin() * radius));
+            let r1 = ux.scale(a1.cos() * radius).add(uz.scale(a1.sin() * radius));
+            let n_rad = ux.scale(amid.cos()).add(uz.scale(amid.sin())).norm();
+            self.add_quad_smooth(
+                cam,
+                base_center.add(r0),
+                base_center.add(r1),
+                top_c.add(r1),
+                top_c.add(r0),
+                Some(n_rad),
+                col,
+                alpha,
+                metallic,
+                false,
+                depth_bias,
+                None,
+            );
+            // Top cap slice
+            self.add_quad_smooth(
+                cam,
+                top_c,
+                top_c.add(r0),
+                top_c.add(r1),
+                top_c,
+                Some(uy),
+                col,
+                alpha,
+                metallic,
+                false,
+                depth_bias - 0.2,
+                None,
+            );
+        }
+    }
+
     fn flush(mut self, painter: &egui::Painter) {
-        self.quads.sort_by(|a, b| b.depth.partial_cmp(&a.depth).unwrap_or(std::cmp::Ordering::Equal));
+        self.quads.sort_by(|a, b| {
+            b.depth
+                .partial_cmp(&a.depth)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         for q in self.quads {
-            painter.add(Shape::convex_polygon(q.pts.to_vec(), q.fill, q.stroke));
+            painter.add(Shape::convex_polygon(q.pts, q.fill, q.stroke));
         }
     }
 }
 
-/// Maps local specimen coordinates (axial_mm, circ_angle_rad, depth_from_outer_mm) -> (world_pos, surface_outward_normal, axial_tangent)
+/// Ray from `center` in 2D direction `(dx, dy)` intersected with axis-aligned box `[xmin..xmax] x [ymin..ymax]`
+fn ray_rect_boundary(center: [f32; 2], dir: [f32; 2], xmin: f32, xmax: f32, ymin: f32, ymax: f32) -> [f32; 2] {
+    let mut best_t = f32::MAX;
+    if dir[0].abs() > 1e-5 {
+        let tx1 = (xmin - center[0]) / dir[0];
+        let tx2 = (xmax - center[0]) / dir[0];
+        for t in [tx1, tx2] {
+            if t > 0.0 {
+                let y = center[1] + t * dir[1];
+                if y >= ymin - 0.01 && y <= ymax + 0.01 && t < best_t {
+                    best_t = t;
+                }
+            }
+        }
+    }
+    if dir[1].abs() > 1e-5 {
+        let ty1 = (ymin - center[1]) / dir[1];
+        let ty2 = (ymax - center[1]) / dir[1];
+        for t in [ty1, ty2] {
+            if t > 0.0 {
+                let x = center[0] + t * dir[0];
+                if x >= xmin - 0.01 && x <= xmax + 0.01 && t < best_t {
+                    best_t = t;
+                }
+            }
+        }
+    }
+    if best_t == f32::MAX {
+        center
+    } else {
+        [center[0] + best_t * dir[0], center[1] + best_t * dir[1]]
+    }
+}
+
+fn visual_pipe_radii(state: &SimState) -> (f32, f32) {
+    // Smoothly map ASME OD (60..610 mm) into studio visual radius (36..98 mm) while preserving exact wall ratio!
+    let od = state.pipe_od_mm();
+    let vis_r_out = (26.0 + od.sqrt() * 2.95).clamp(36.0, 98.0);
+    let wt_ratio = (state.wall_thickness_mm / (od * 0.5)).clamp(0.05, 0.55);
+    let vis_wt = (vis_r_out * wt_ratio * 1.35).clamp(4.5, vis_r_out * 0.58);
+    (vis_r_out, (vis_r_out - vis_wt).max(12.0))
+}
+
 fn specimen_surface_frame(
     state: &SimState,
     axial_mm: f32,
     circ_angle: f32,
     depth_mm: f32,
 ) -> (V3, V3, V3) {
-    let r_out = (state.pipe_diameter_inch * 11.5).clamp(48.0, 92.0);
-    let r = (r_out - depth_mm).max(8.0);
-    // Offset circ_angle slightly toward top-front (+Y, -Z) so circ=0 starts at 12 o'clock top of pipe!
+    let (r_out, r_in) = visual_pipe_radii(state);
+    let wt = state.wall_thickness_mm.max(2.0);
+    let vis_depth = (depth_mm / wt) * (r_out - r_in);
+    let r = (r_out - vis_depth).max(8.0);
     let ca = circ_angle.cos();
     let sa = circ_angle.sin();
 
@@ -269,7 +403,7 @@ fn specimen_surface_frame(
         }
         Specimen3D::FlatPlate => {
             let z_pos = -((circ_angle / TAU) - 0.15) * 160.0;
-            let pos = V3::new(axial_mm, 20.0 - depth_mm, z_pos.clamp(-85.0, 85.0));
+            let pos = V3::new(axial_mm, 20.0 - depth_mm * 1.25, z_pos.clamp(-85.0, 85.0));
             let normal = V3::new(0.0, 1.0, 0.0);
             let tangent = V3::new(1.0, 0.0, 0.0);
             (pos, normal, tangent)
@@ -277,7 +411,6 @@ fn specimen_surface_frame(
     }
 }
 
-/// Renders the interactive 3D Specimen + 3D Articulated Ultrasonic Probe + 3D Weld Bead + 3D Beam Rays
 pub fn draw_3d_viewport(
     ui: &mut egui::Ui,
     state: &mut SimState,
@@ -289,7 +422,14 @@ pub fn draw_3d_viewport(
     if resp.dragged() {
         let delta = resp.drag_delta();
         if ui.input(|i| i.pointer.secondary_down() || i.modifiers.shift) {
-            state.tx_x_mm = (state.tx_x_mm + delta.x * 0.55).clamp(-120.0, 120.0);
+            let (xmin, xmax) = match state.cal_block {
+                CalBlock::V1 => (-144.0, 144.0),
+                CalBlock::V2 => (-23.0, 48.0),
+                CalBlock::StepWedge => (-95.0, 95.0),
+                CalBlock::CorrosionBlock => (-105.0, 105.0),
+                _ => (-120.0, 120.0),
+            };
+            state.tx_x_mm = (state.tx_x_mm + delta.x * 0.5).clamp(xmin, xmax);
             let circ = state.pipe_circumference_mm();
             state.scan_pos_mm = (state.scan_pos_mm + delta.y * 0.85).rem_euclid(circ);
             changed = true;
@@ -301,54 +441,72 @@ pub fn draw_3d_viewport(
     if resp.hovered() {
         let scroll = ui.input(|i| i.raw_scroll_delta.y);
         if scroll.abs() > 0.1 {
-            state.cam_zoom = (state.cam_zoom * (1.0 + scroll * 0.0012)).clamp(0.45, 2.4);
+            state.cam_zoom = (state.cam_zoom * (1.0 + scroll * 0.0012)).clamp(0.45, 2.5);
         }
     }
 
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgb(22, 25, 30));
+    // Subtle dark gradient backdrop like Adobe Substance 3D Stager!
+    p.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgb(17, 19, 23));
 
     let cam = Camera3D {
         yaw: state.cam_yaw_deg.to_radians(),
         pitch: state.cam_pitch_deg.to_radians(),
-        dist: 520.0 / state.cam_zoom,
-        focal: rect.height().min(rect.width()) * 1.25,
+        dist: 515.0 / state.cam_zoom,
+        focal: rect.height().min(rect.width()) * 1.28,
         center: Pos2::new(rect.center().x, rect.center().y + 12.0),
     };
 
-    // Extended studio perspective floor grid matching longer pipeline spool
-    let grid_y = -95.0_f32;
-    let grid_col = Color32::from_rgba_unmultiplied(70, 82, 98, 65);
+    // Studio floor grid
+    let grid_y = -96.0_f32;
     for g in -6..=6 {
         let vx = g as f32 * 45.0;
-        if let (Some((a, _)), Some((b, _))) = (cam.project(V3::new(vx, grid_y, -180.0)), cam.project(V3::new(vx, grid_y, 180.0))) {
-            p.line_segment([a, b], Stroke::new(0.8_f32, grid_col));
+        let col = if g == 0 {
+            Color32::from_rgba_unmultiplied(65, 135, 215, 85)
+        } else {
+            Color32::from_rgba_unmultiplied(62, 70, 84, 55)
+        };
+        if let (Some((a, _)), Some((b, _))) = (
+            cam.project(V3::new(vx, grid_y, -180.0)),
+            cam.project(V3::new(vx, grid_y, 180.0)),
+        ) {
+            p.line_segment([a, b], Stroke::new(0.8_f32, col));
         }
     }
     for g in -4..=4 {
         let vz = g as f32 * 45.0;
-        if let (Some((a, _)), Some((b, _))) = (cam.project(V3::new(-270.0, grid_y, vz)), cam.project(V3::new(270.0, grid_y, vz))) {
-            p.line_segment([a, b], Stroke::new(0.8_f32, grid_col));
+        let col = if g == 0 {
+            Color32::from_rgba_unmultiplied(65, 135, 215, 85)
+        } else {
+            Color32::from_rgba_unmultiplied(62, 70, 84, 55)
+        };
+        if let (Some((a, _)), Some((b, _))) = (
+            cam.project(V3::new(-270.0, grid_y, vz)),
+            cam.project(V3::new(270.0, grid_y, vz)),
+        ) {
+            p.line_segment([a, b], Stroke::new(0.8_f32, col));
         }
     }
 
     let mut scene = Scene3D::new(state.show_3d_wireframe);
-    let steel_outer = Color32::from_rgb(144, 156, 172);
-    let steel_inner = Color32::from_rgb(86, 94, 108);
-    let weld_col = Color32::from_rgb(212, 198, 174); // Distinct warm brushed weld-metal bead tone!
-    let haz_col = Color32::from_rgb(112, 120, 134);  // Subtle heat-affected zone border
+    let mat = state.active_material();
+    let steel_outer = mat.base_color_3d();
+    let steel_inner = Color32::from_rgb(
+        (steel_outer.r() as f32 * 0.62) as u8,
+        (steel_outer.g() as f32 * 0.62) as u8,
+        (steel_outer.b() as f32 * 0.64) as u8,
+    );
+    let weld_col = Color32::from_rgb(214, 200, 178);
+    let haz_col = Color32::from_rgb(115, 124, 138);
     let alpha = state.xray_alpha.clamp(0.25, 1.0);
     let is_opaque = alpha >= 0.94;
-    let wt = state.wall_thickness_mm.clamp(8.0, 42.0);
-    let r_out = (state.pipe_diameter_inch * 11.5).clamp(48.0, 92.0);
-    let r_in = (r_out - wt).max(16.0);
+    let (r_out, r_in) = visual_pipe_radii(state);
 
     if state.cal_block != CalBlock::None {
         build_cal_block_3d(&mut scene, &cam, state, steel_outer, alpha);
     } else {
         match state.specimen_3d {
             Specimen3D::PipeWeld | Specimen3D::PipeSeamless => {
-                // LONG, SMOOTH 440mm pipeline cylinder (half_len = 220mm, 48 smooth radial segments!)
                 build_pipe_3d(
                     &mut scene,
                     &cam,
@@ -358,6 +516,7 @@ pub fn draw_3d_viewport(
                     state.specimen_3d.has_weld(),
                     state.flush_cap,
                     state.flush_root,
+                    state.coating_thickness_mm > 0.05,
                     steel_outer,
                     steel_inner,
                     weld_col,
@@ -410,6 +569,7 @@ pub fn draw_3d_viewport(
                     false,
                     true,
                     true,
+                    false,
                     steel_outer,
                     steel_inner,
                     weld_col,
@@ -421,7 +581,7 @@ pub fn draw_3d_viewport(
                     &mut scene,
                     &cam,
                     r_out * 0.72,
-                    (r_out * 0.72 - wt * 0.85).max(12.0),
+                    (r_out * 0.72 - (r_out - r_in) * 0.85).max(12.0),
                     r_out,
                     148.0,
                     steel_outer,
@@ -431,14 +591,15 @@ pub fn draw_3d_viewport(
                 );
             }
             Specimen3D::FlatPlate => {
+                let plate_h = (state.wall_thickness_mm * 1.25).clamp(8.0, 65.0);
                 scene.add_box(
                     &cam,
-                    V3::new(0.0, 20.0 - wt * 0.5, 0.0),
+                    V3::new(0.0, 20.0 - plate_h * 0.5, 0.0),
                     V3::new(1.0, 0.0, 0.0),
                     V3::new(0.0, 1.0, 0.0),
                     V3::new(0.0, 0.0, 1.0),
                     190.0,
-                    wt * 0.5,
+                    plate_h * 0.5,
                     95.0,
                     steel_outer,
                     alpha,
@@ -446,21 +607,41 @@ pub fn draw_3d_viewport(
                     0.0,
                     None,
                 );
+                if state.coating_thickness_mm > 0.05 {
+                    scene.add_box(
+                        &cam,
+                        V3::new(0.0, 20.8, 0.0),
+                        V3::new(1.0, 0.0, 0.0),
+                        V3::new(0.0, 1.0, 0.0),
+                        V3::new(0.0, 0.0, 1.0),
+                        190.0,
+                        0.8,
+                        95.0,
+                        Color32::from_rgb(48, 128, 95),
+                        0.85,
+                        false,
+                        -0.8,
+                        None,
+                    );
+                }
                 if !state.flush_cap {
-                    // Multi-strip curved weld crown along Z across flat plate
                     for iz in 0..16 {
                         let z0 = -95.0 + (iz as f32 / 16.0) * 190.0;
                         let z1 = -95.0 + ((iz + 1) as f32 / 16.0) * 190.0;
                         let ripple = if iz % 2 == 0 { 1.0 } else { 0.88 };
-                        let wc = Color32::from_rgb((weld_col.r() as f32 * ripple) as u8, (weld_col.g() as f32 * ripple) as u8, (weld_col.b() as f32 * ripple) as u8);
+                        let wc = Color32::from_rgb(
+                            (weld_col.r() as f32 * ripple) as u8,
+                            (weld_col.g() as f32 * ripple) as u8,
+                            (weld_col.b() as f32 * ripple) as u8,
+                        );
                         scene.add_box(
                             &cam,
                             V3::new(0.0, 22.0, 0.5 * (z0 + z1)),
                             V3::new(1.0, 0.0, 0.0),
                             V3::new(0.0, 1.0, 0.0),
                             V3::new(0.0, 0.0, 1.0),
-                            11.0,
-                            2.8,
+                            10.0,
+                            2.5,
                             (z1 - z0) * 0.5,
                             wc,
                             (alpha + 0.25).min(1.0),
@@ -474,21 +655,32 @@ pub fn draw_3d_viewport(
         }
     }
 
-    // Add 3D Red Defects inside the translucent steel wall (unless HIDE is ON)
+    // 3D Internal Weld Flaws, SDH/FBH & Corrosion Anomalies
     let circ = state.pipe_circumference_mm();
     if state.cal_block == CalBlock::None && !state.hide_defects {
         for def in &state.defects {
             if !def.enabled || def.segments.is_empty() {
                 continue;
             }
+            let d_col = def.kind.color_2d();
             let steps = 10;
             for &(a, b) in &def.segments {
                 for s in 0..steps {
-                    let c0 = ((def.circ_start_mm + (s as f32 / steps as f32) * def.circ_length_mm) / circ) * TAU;
-                    let c1 = ((def.circ_start_mm + ((s + 1) as f32 / steps as f32) * def.circ_length_mm) / circ) * TAU;
+                    let c0 =
+                        ((def.circ_start_mm + (s as f32 / steps as f32) * def.circ_length_mm) / circ)
+                            * TAU;
+                    let c1 = ((def.circ_start_mm
+                        + ((s + 1) as f32 / steps as f32) * def.circ_length_mm)
+                        / circ)
+                        * TAU;
+                    let b_eff = if (a[0] - b[0]).abs() < 0.8 && (a[1] - b[1]).abs() < 0.8 {
+                        [a[0] + def.size_mm, a[1] + def.size_mm * 0.6]
+                    } else {
+                        b
+                    };
                     let (p0, _, _) = specimen_surface_frame(state, a[0], c0, a[1]);
-                    let (p1, _, _) = specimen_surface_frame(state, b[0], c0, b[1]);
-                    let (p2, _, _) = specimen_surface_frame(state, b[0], c1, b[1]);
+                    let (p1, _, _) = specimen_surface_frame(state, b_eff[0], c0, b_eff[1]);
+                    let (p2, _, _) = specimen_surface_frame(state, b_eff[0], c1, b_eff[1]);
                     let (p3, _, _) = specimen_surface_frame(state, a[0], c1, a[1]);
                     scene.add_quad_smooth(
                         &cam,
@@ -497,55 +689,97 @@ pub fn draw_3d_viewport(
                         p2,
                         p3,
                         None,
-                        Color32::from_rgb(255, 40, 40),
-                        0.96,
+                        d_col,
+                        0.95,
                         false,
                         false,
                         -3.0,
-                        Some(Color32::from_rgb(160, 0, 0)),
+                        Some(Color32::from_rgb(120, 20, 20)),
                     );
                 }
             }
         }
     }
 
-    // Add Articulated 3D Ultrasonic Probe(s) riding directly on the outer surface!
+    // 3D Ultrasonic Probe + Removable Shoe/Wedge + Couplant Film!
     let circ_angle = (state.scan_pos_mm / circ) * TAU;
     let mut probe_on_backside = false;
     if state.show_3d_probe {
-        let probe_col = state.probe_angle.color();
         if state.cal_block != CalBlock::None {
-            let x_3d = if state.cal_block == CalBlock::V2 { state.tx_x_mm * 2.0 } else { state.tx_x_mm };
-            let base = V3::new(x_3d, 25.0, 0.0);
-            add_3d_probe_mesh(&mut scene, &cam, base, V3::new(0.0, 1.0, 0.0), V3::new(1.0, 0.0, 0.0), probe_col, state.probe_dir_right, state.probe_angle.is_compression());
+            let x_3d = if state.cal_block == CalBlock::V2 {
+                state.tx_x_mm * 2.0
+            } else {
+                state.tx_x_mm
+            };
+            let top_y = if state.cal_block == CalBlock::CorrosionBlock && state.coating_thickness_mm > 0.05 {
+                26.4
+            } else {
+                25.0
+            };
+            add_realistic_3d_probe(
+                &mut scene,
+                &cam,
+                state,
+                V3::new(x_3d, top_y, 0.0),
+                V3::new(0.0, 1.0, 0.0),
+                V3::new(1.0, 0.0, 0.0),
+                state.probe_dir_right,
+            );
         } else {
-            let (pos, normal, tangent) = specimen_surface_frame(state, state.tx_x_mm, circ_angle, 0.0);
-            // Check whether probe faces away from camera so we can show a subtle indicator/button
+            let (pos, normal, tangent) =
+                specimen_surface_frame(state, state.tx_x_mm, circ_angle, 0.0);
             let n_cam = cam.transform_dir(normal);
             probe_on_backside = n_cam.z > 0.25;
-            add_3d_probe_mesh(&mut scene, &cam, pos, normal, tangent, probe_col, state.probe_dir_right, state.probe_angle.is_compression());
-            if state.mode == SimMode::Tofd || state.probe_mode != ProbeMode::PulseEcho {
-                let (rpos, rnorm, rtan) = specimen_surface_frame(state, state.rx_x_mm, circ_angle, 0.0);
-                add_3d_probe_mesh(&mut scene, &cam, rpos, rnorm, rtan, probe_col, !state.probe_dir_right, state.probe_angle.is_compression());
+            add_realistic_3d_probe(
+                &mut scene,
+                &cam,
+                state,
+                pos,
+                normal,
+                tangent,
+                state.probe_dir_right,
+            );
+            if state.mode == SimMode::Tofd
+                || matches!(
+                    state.probe_mode,
+                    ProbeMode::ThroughTransmission | ProbeMode::TandemPitchCatch
+                )
+            {
+                let (rpos, rnorm, rtan) =
+                    specimen_surface_frame(state, state.rx_x_mm, circ_angle, 0.0);
+                add_realistic_3d_probe(
+                    &mut scene,
+                    &cam,
+                    state,
+                    rpos,
+                    rnorm,
+                    rtan,
+                    !state.probe_dir_right,
+                );
             }
         }
     }
 
-    // Flush Z-sorted solid & translucent 3D geometry
     scene.flush(&p);
 
-    // Draw 3D Ultrasonic Sound Beam Rays glowing inside the steel specimen!
-    if state.show_beam {
+    // 3D Ultrasonic Sound Beam Rays inside steel!
+    if state.show_beam && state.couplant != CouplantType::NoneAir {
         for r in &sim_frame.rays {
             let (w0, w1) = if state.cal_block != CalBlock::None {
-                let sc_x = if state.cal_block == CalBlock::V2 { 2.0 } else { 1.0 };
-                let sc_y = match state.cal_block {
-                    CalBlock::V2 => 2.0,
-                    CalBlock::Asme => 2.2,
-                    CalBlock::StepWedge => 2.0,
-                    _ => 1.0,
+                let (sc_x, sc_y) = match state.cal_block {
+                    CalBlock::V2 => (2.0, 2.0),
+                    CalBlock::Asme => (
+                        1.0,
+                        (state.wall_thickness_mm * 2.0).clamp(32.0, 76.0)
+                            / state.wall_thickness_mm.max(10.0),
+                    ),
+                    CalBlock::StepWedge | CalBlock::CorrosionBlock => (1.0, 2.0),
+                    CalBlock::V1 | CalBlock::None => (1.0, 1.0),
                 };
-                (V3::new(r.p0[0] * sc_x, 25.0 - r.p0[1] * sc_y, 0.0), V3::new(r.p1[0] * sc_x, 25.0 - r.p1[1] * sc_y, 0.0))
+                (
+                    V3::new(r.p0[0] * sc_x, 25.0 - r.p0[1] * sc_y, 0.0),
+                    V3::new(r.p1[0] * sc_x, 25.0 - r.p1[1] * sc_y, 0.0),
+                )
             } else {
                 let (a, _, _) = specimen_surface_frame(state, r.p0[0], circ_angle, r.p0[1]);
                 let (b, _, _) = specimen_surface_frame(state, r.p1[0], circ_angle, r.p1[1]);
@@ -553,107 +787,245 @@ pub fn draw_3d_viewport(
             };
             if let (Some((p0, _)), Some((p1, _))) = (cam.project(w0), cam.project(w1)) {
                 let st = if r.is_center {
-                    Stroke::new(2.2_f32, Color32::from_rgb(60, 255, 115))
+                    Stroke::new(2.2_f32, Color32::from_rgb(55, 255, 115))
                 } else {
-                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(80, 230, 255, 155))
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(80, 225, 255, 145))
                 };
                 p.line_segment([p0, p1], st);
             }
         }
     }
 
-    // Draw 3D Coaxial Cable arcing gracefully out of the TX probe connector
+    // 3D Engraved Labels & Coaxial Cable(s)
+    draw_3d_block_annotations(&p, &cam, state);
+
     if state.show_3d_probe {
         let (base, normal, tangent) = if state.cal_block != CalBlock::None {
-            let x_3d = if state.cal_block == CalBlock::V2 { state.tx_x_mm * 2.0 } else { state.tx_x_mm };
-            (V3::new(x_3d, 25.0, 0.0), V3::new(0.0, 1.0, 0.0), V3::new(1.0, 0.0, 0.0))
+            let x_3d = if state.cal_block == CalBlock::V2 {
+                state.tx_x_mm * 2.0
+            } else {
+                state.tx_x_mm
+            };
+            (
+                V3::new(x_3d, 25.0, 0.0),
+                V3::new(0.0, 1.0, 0.0),
+                V3::new(1.0, 0.0, 0.0),
+            )
         } else {
             specimen_surface_frame(state, state.tx_x_mm, circ_angle, 0.0)
         };
         let back = tangent.scale(if state.probe_dir_right { -1.0 } else { 1.0 });
-        let c0 = base.add(normal.scale(34.0)).add(back.scale(7.0));
-        let mut cable_pts = Vec::new();
-        for i in 0..=12 {
-            let t = i as f32 / 12.0;
-            let pt = c0
-                .add(normal.scale(42.0 * t * (1.0 - 0.62 * t)))
-                .add(back.scale(68.0 * t))
-                .add(V3::new(0.0, 0.0, -28.0 * t * t));
-            if let Some((sp, _)) = cam.project(pt) {
-                cable_pts.push(sp);
+        let uz = tangent.cross(normal).norm();
+        // Dual-element D790 has TWIN side-by-side coaxial cables!
+        let z_offsets: &[f32] = if state.wedge_shoe.is_dual_tr() {
+            &[-3.2, 3.2]
+        } else {
+            &[0.0]
+        };
+        for &z_off in z_offsets {
+            let c0 = base
+                .add(normal.scale(if state.wedge_shoe.is_angled() { 30.0 } else { 32.0 }))
+                .add(back.scale(if state.wedge_shoe.is_angled() { 5.0 } else { 0.0 }))
+                .add(uz.scale(z_off));
+            let mut cable_pts = Vec::new();
+            for i in 0..=12 {
+                let t = i as f32 / 12.0;
+                let pt = c0
+                    .add(normal.scale(38.0 * t * (1.0 - 0.60 * t)))
+                    .add(back.scale(62.0 * t))
+                    .add(V3::new(0.0, 0.0, -24.0 * t * t));
+                if let Some((sp, _)) = cam.project(pt) {
+                    cable_pts.push(sp);
+                }
+            }
+            if cable_pts.len() >= 2 {
+                p.add(Shape::line(
+                    cable_pts.clone(),
+                    Stroke::new(3.6_f32, Color32::from_rgb(16, 18, 22)),
+                ));
+                p.add(Shape::line(
+                    cable_pts,
+                    Stroke::new(1.6_f32, Color32::from_rgb(76, 84, 96)),
+                ));
             }
         }
-        if cable_pts.len() >= 2 {
-            p.add(Shape::line(cable_pts.clone(), Stroke::new(4.0_f32, Color32::from_rgb(14, 16, 20))));
-            p.add(Shape::line(cable_pts, Stroke::new(2.0_f32, Color32::from_rgb(72, 78, 88))));
-        }
 
-        // If probe is on the back side of an opaque pipe, show a clear HUD indicator dot so user never loses it!
-        if probe_on_backside && is_opaque {
+        if state.couplant == CouplantType::NoneAir {
+            if let Some((sp, _)) = cam.project(base.add(normal.scale(44.0))) {
+                let pill = Rect::from_center_size(sp, egui::vec2(142.0, 18.0));
+                p.rect_filled(pill, CornerRadius::same(4), Color32::from_rgba_unmultiplied(185, 25, 30, 230));
+                p.text(
+                    pill.center(),
+                    Align2::CENTER_CENTER,
+                    "NO COUPLANT (AIR GAP)",
+                    FontId::proportional(9.5),
+                    Color32::WHITE,
+                );
+            }
+        } else if probe_on_backside && is_opaque {
             if let Some((sp, _)) = cam.project(base.add(normal.scale(14.0))) {
-                p.circle_stroke(sp, 9.0, Stroke::new(1.8_f32, state.probe_angle.color()));
-                p.text(Pos2::new(sp.x, sp.y - 14.0), Align2::CENTER_CENTER, "Probe (Back Side)", FontId::proportional(9.5), Color32::from_rgb(255, 225, 90));
+                p.circle_stroke(sp, 9.0, Stroke::new(1.8_f32, state.wedge_shoe.color()));
+                p.text(
+                    Pos2::new(sp.x, sp.y - 14.0),
+                    Align2::CENTER_CENTER,
+                    "Probe (Back Side)",
+                    FontId::proportional(9.5),
+                    Color32::from_rgb(255, 225, 90),
+                );
             }
         }
     }
 
-    // Top-left compact HUD overlay inside 3D viewport
-    let hud_rect = Rect::from_min_size(Pos2::new(rect.left() + 8.0, rect.top() + 8.0), egui::vec2(rect.width() - 16.0, 28.0));
+    // Sleek floating HUD camera pill bar at top of 3D viewport
+    let hud_rect = Rect::from_min_size(
+        Pos2::new(rect.left() + 10.0, rect.top() + 8.0),
+        egui::vec2(rect.width() - 20.0, 26.0),
+    );
     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(hud_rect), |ui| {
         ui.horizontal(|ui| {
-            let title = if state.cal_block != CalBlock::None {
-                format!("3D CAL BLOCK: {}", state.cal_block.label())
+            let badge_txt = if state.cal_block != CalBlock::None {
+                format!(
+                    "{} • {}",
+                    state.cal_block.label(),
+                    state.active_material().short_label()
+                )
             } else {
-                format!("3D SPECIMEN: {}", state.specimen_3d.label())
+                format!(
+                    "{} • {} {} ({:.1}mm {})",
+                    state.specimen_3d.label(),
+                    state.pipe_nps.short_label(),
+                    state.pipe_schedule.label(),
+                    state.wall_thickness_mm,
+                    state.material.short_label()
+                )
             };
             egui::Frame::new()
-                .fill(Color32::from_rgba_unmultiplied(20, 22, 26, 215))
-                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(65, 72, 82)))
-                .corner_radius(CornerRadius::same(3))
+                .fill(Color32::from_rgba_unmultiplied(24, 27, 34, 220))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(52, 58, 70)))
+                .corner_radius(CornerRadius::same(5))
                 .inner_margin(egui::Margin::symmetric(8, 3))
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new(title).color(Color32::from_rgb(130, 210, 255)).strong().size(11.5));
+                    ui.label(
+                        egui::RichText::new(badge_txt)
+                            .color(Color32::from_rgb(150, 215, 255))
+                            .strong()
+                            .size(10.2),
+                    );
                 });
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Reset Cam").clicked() {
-                    state.cam_yaw_deg = -28.0;
-                    state.cam_pitch_deg = 22.0;
+                ui.spacing_mut().slider_width = 64.0;
+                if ui.small_button("Reset").clicked() {
+                    state.cam_yaw_deg = -24.0;
+                    state.cam_pitch_deg = 20.0;
                     state.cam_zoom = 1.0;
                 }
-                if ui.small_button("View Probe").clicked() {
-                    // Rotate camera smoothly to face the 3D probe directly!
-                    let deg = (state.scan_pos_mm / state.pipe_circumference_mm()) * 360.0;
-                    state.cam_yaw_deg = -24.0;
-                    state.cam_pitch_deg = (38.0 - deg * 0.6).clamp(-65.0, 75.0);
-                    state.cam_zoom = 1.05;
+                if ui.small_button("Front").clicked() {
+                    state.cam_yaw_deg = 0.0;
+                    state.cam_pitch_deg = 6.0;
                 }
                 if ui.small_button("Top").clicked() {
                     state.cam_yaw_deg = 0.0;
                     state.cam_pitch_deg = 78.0;
                 }
-                if ui.small_button("Side").clicked() {
-                    state.cam_yaw_deg = 0.0;
-                    state.cam_pitch_deg = 8.0;
+                if ui.small_button("Focus Probe").clicked() {
+                    let deg = (state.scan_pos_mm / state.pipe_circumference_mm()) * 360.0;
+                    state.cam_yaw_deg = -22.0;
+                    state.cam_pitch_deg = (36.0 - deg * 0.55).clamp(-65.0, 75.0);
+                    state.cam_zoom = 1.08;
                 }
-                ui.checkbox(&mut state.show_3d_wireframe, egui::RichText::new("Wire").size(10.5));
-                ui.add(egui::Slider::new(&mut state.xray_alpha, 0.25..=1.0).text(egui::RichText::new("X-Ray").size(10.5)).show_value(false));
+                ui.checkbox(
+                    &mut state.show_3d_wireframe,
+                    egui::RichText::new("Wire").size(10.5),
+                );
+                ui.add(
+                    egui::Slider::new(&mut state.xray_alpha, 0.25..=1.0)
+                        .text(egui::RichText::new("X-Ray").size(10.5))
+                        .show_value(false),
+                );
             });
         });
     });
 
     p.text(
-        Pos2::new(rect.left() + 10.0, rect.bottom() - 10.0),
+        Pos2::new(rect.left() + 12.0, rect.bottom() - 8.0),
         Align2::LEFT_BOTTOM,
-        "Left-Drag: Orbit 3D  |  Scroll: Zoom  |  Right-Drag / Shift+Drag: Move 3D Probe",
-        FontId::proportional(10.0),
-        Color32::from_rgb(155, 165, 178),
+        "Orbit: Left-Drag   •   Zoom: Scroll   •   Scan 3D Probe: Right-Drag / Shift+Drag",
+        FontId::proportional(9.8),
+        Color32::from_rgb(132, 142, 158),
     );
 
     changed
 }
 
-/// Long, high-resolution smooth 3D pipe cylinder with explicit raised metallic butt-weld bead & inner root bead!
+fn draw_3d_block_annotations(p: &egui::Painter, cam: &Camera3D, state: &SimState) {
+    match state.cal_block {
+        CalBlock::V1 if !state.v1_flat_25mm => {
+            let z_front = -13.0_f32;
+            let top_y = 25.0_f32;
+            if let Some((pt, _)) = cam.project(V3::new(-28.0, top_y - 38.0, z_front)) {
+                p.text(
+                    pt,
+                    Align2::CENTER_CENTER,
+                    "IIW TYPE 1  •  1018 STEEL",
+                    FontId::proportional(9.5),
+                    Color32::from_rgb(225, 232, 240),
+                );
+            }
+            if let Some((pt, _)) = cam.project(V3::new(50.0, top_y + 6.0, 0.0)) {
+                p.text(
+                    pt,
+                    Align2::CENTER_CENTER,
+                    "0 (R100)",
+                    FontId::proportional(8.8),
+                    Color32::from_rgb(255, 225, 70),
+                );
+            }
+            for &deg in &[60_i32, 65, 70, 75] {
+                let x_b = 38.1 + 35.0 * (deg as f32).to_radians().tan();
+                if let Some((pt, _)) = cam.project(V3::new(x_b - 150.0, top_y - 6.0, z_front)) {
+                    p.text(
+                        pt,
+                        Align2::CENTER_CENTER,
+                        format!("{}°", deg),
+                        FontId::proportional(8.0),
+                        Color32::from_rgb(175, 225, 255),
+                    );
+                }
+            }
+        }
+        CalBlock::V2 => {
+            let sc = 2.0_f32;
+            let top_y = 25.0_f32;
+            let z_front = -13.5_f32;
+            if let Some((pt, _)) = cam.project(V3::new(15.0 * sc, top_y - 19.0 * sc, z_front)) {
+                p.text(
+                    pt,
+                    Align2::CENTER_CENTER,
+                    format!("V2  •  {}", state.v2_material.short_label()),
+                    FontId::proportional(9.8),
+                    Color32::from_rgb(230, 236, 245),
+                );
+            }
+            for &deg in &[35_i32, 45, 60, 65] {
+                let x_mm = -2.5 + 20.0 * (deg as f32).to_radians().tan();
+                if x_mm < 46.0 {
+                    if let Some((pt, _)) = cam.project(V3::new(x_mm * sc, top_y - 5.5, z_front)) {
+                        p.text(
+                            pt,
+                            Align2::CENTER_CENTER,
+                            format!("{}°", deg),
+                            FontId::proportional(8.0),
+                            Color32::from_rgb(175, 225, 255),
+                        );
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_pipe_3d(
     scene: &mut Scene3D,
@@ -664,6 +1036,7 @@ fn build_pipe_3d(
     has_weld: bool,
     flush_cap: bool,
     flush_root: bool,
+    has_coating: bool,
     steel_out: Color32,
     steel_in: Color32,
     weld_col: Color32,
@@ -671,13 +1044,11 @@ fn build_pipe_3d(
     alpha: f32,
     is_opaque: bool,
 ) {
-    // 48 smooth circumferential facets = butter-smooth cylindrical pipe!
     let seg_a = 48;
-
-    // Explicit axial rings so the center weld seam [-12..+12mm] + HAZ [-18..-12, +12..+18] ALWAYS exist!
     let axial_cuts: Vec<f32> = if has_weld {
         vec![
-            -half_len, -155.0, -90.0, -35.0, -17.0, -11.0, -6.5, 0.0, 6.5, 11.0, 17.0, 35.0, 90.0, 155.0, half_len,
+            -half_len, -155.0, -90.0, -35.0, -17.0, -11.0, -6.5, 0.0, 6.5, 11.0, 17.0, 35.0, 90.0,
+            155.0, half_len,
         ]
     } else {
         vec![-half_len, -145.0, -72.0, 0.0, 72.0, 145.0, half_len]
@@ -689,8 +1060,7 @@ fn build_pipe_3d(
         }
         let ax = x.abs();
         if ax < 11.0 {
-            let t = 1.0 - (ax / 11.0).powi(2);
-            4.8 * t
+            4.6 * (1.0 - (ax / 11.0).powi(2))
         } else {
             0.0
         }
@@ -702,11 +1072,13 @@ fn build_pipe_3d(
         }
         let ax = x.abs();
         if ax < 6.5 {
-            2.6 * (1.0 - (ax / 6.5).powi(2))
+            2.5 * (1.0 - (ax / 6.5).powi(2))
         } else {
             0.0
         }
     };
+
+    let coat_tint = Color32::from_rgb(54, 132, 102);
 
     for w in axial_cuts.windows(2) {
         let x0 = w[0];
@@ -727,7 +1099,6 @@ fn build_pipe_3d(
             let (c1, s1) = (a1.cos(), a1.sin());
             let n_out = V3::new(0.0, amid.cos(), -amid.sin()).norm();
 
-            // Subtle circumferential weld-ripple texture on the weld crown so the weld looks unmistakably real!
             let base_col = if is_weld {
                 let rip = 0.94 + 0.08 * (amid * 18.0).sin();
                 Color32::from_rgb(
@@ -735,15 +1106,20 @@ fn build_pipe_3d(
                     (weld_col.g() as f32 * rip).clamp(0.0, 255.0) as u8,
                     (weld_col.b() as f32 * rip).clamp(0.0, 255.0) as u8,
                 )
+            } else if has_coating {
+                coat_tint
             } else if is_haz {
                 haz_col
             } else {
                 steel_out
             };
-            let quad_alpha = if is_weld { (alpha + 0.22).min(1.0) } else { alpha };
+            let quad_alpha = if is_weld {
+                (alpha + 0.22).min(1.0)
+            } else {
+                alpha
+            };
             let bias = if is_weld { -1.5 } else { 0.0 };
 
-            // Outer wall
             scene.add_quad_smooth(
                 cam,
                 V3::new(x0, (r_out + dr0) * c0, -(r_out + dr0) * s0),
@@ -753,15 +1129,18 @@ fn build_pipe_3d(
                 Some(n_out),
                 base_col,
                 quad_alpha,
-                true,
+                !has_coating || is_weld,
                 is_opaque,
                 bias,
                 None,
             );
 
-            // Inner bore wall (skip when fully opaque except near open ends to save draw cost & avoid bleed)
             if !is_opaque || x0.abs() > half_len - 85.0 || x1.abs() > half_len - 85.0 {
-                let in_col = if is_weld && !flush_root { weld_col } else { steel_in };
+                let in_col = if is_weld && !flush_root {
+                    weld_col
+                } else {
+                    steel_in
+                };
                 scene.add_quad_smooth(
                     cam,
                     V3::new(x0, (r_in - ir0) * c0, -(r_in - ir0) * s0),
@@ -770,7 +1149,11 @@ fn build_pipe_3d(
                     V3::new(x1, (r_in - ir1) * c0, -(r_in - ir1) * s0),
                     Some(n_out.scale(-1.0)),
                     in_col,
-                    if is_opaque { 1.0 } else { (alpha * 0.65).max(0.24) },
+                    if is_opaque {
+                        1.0
+                    } else {
+                        (alpha * 0.65).max(0.24)
+                    },
                     true,
                     false,
                     0.5,
@@ -780,7 +1163,6 @@ fn build_pipe_3d(
         }
     }
 
-    // Smooth open pipe end bevel faces showing exact wall thickness!
     for &(ex, nx) in &[(-half_len, -1.0_f32), (half_len, 1.0_f32)] {
         let end_n = V3::new(nx, 0.0, 0.0);
         for ia in 0..seg_a {
@@ -793,7 +1175,7 @@ fn build_pipe_3d(
                 V3::new(ex, r_out * a1.cos(), -r_out * a1.sin()),
                 V3::new(ex, r_in * a1.cos(), -r_in * a1.sin()),
                 Some(end_n),
-                Color32::from_rgb(176, 186, 200),
+                steel_out,
                 (alpha + 0.18).min(1.0),
                 true,
                 false,
@@ -804,7 +1186,6 @@ fn build_pipe_3d(
     }
 }
 
-/// Smooth 3D Elbow (90° or 45°) with explicit raised butt-weld crown at center and ends
 #[allow(clippy::too_many_arguments)]
 fn build_elbow_3d(
     scene: &mut Scene3D,
@@ -852,8 +1233,8 @@ fn build_elbow_3d(
         let arc_mid = pmid.abs() * bend_r;
         let is_weld = show_weld_seam && (arc_mid < 10.5 || ip == 0 || ip == seg_phi - 1);
         let is_haz = show_weld_seam && !is_weld && arc_mid < 16.5;
-        let dr0 = weld_dr(p0) + if show_weld_seam && (ip == 0 || ip == seg_phi - 1) { 2.5 } else { 0.0 };
-        let dr1 = weld_dr(p1) + if show_weld_seam && (ip == 0 || ip == seg_phi - 1) { 2.5 } else { 0.0 };
+        let dr0 = weld_dr(p0);
+        let dr1 = weld_dr(p1);
 
         for ia in 0..seg_a {
             let a0 = (ia as f32 / seg_a as f32) * TAU;
@@ -866,19 +1247,26 @@ fn build_elbow_3d(
             let (_, n_mid) = ring_frame(pmid, amid, r_out);
 
             let col = if is_weld {
-                let rip = 0.94 + 0.08 * (amid * 16.0).sin();
-                Color32::from_rgb(
-                    (weld_col.r() as f32 * rip).clamp(0.0, 255.0) as u8,
-                    (weld_col.g() as f32 * rip).clamp(0.0, 255.0) as u8,
-                    (weld_col.b() as f32 * rip).clamp(0.0, 255.0) as u8,
-                )
+                weld_col
             } else if is_haz {
                 haz_col
             } else {
                 steel_out
             };
-
-            scene.add_quad_smooth(cam, v0, v1, v2, v3, Some(n_mid), col, if is_weld { (alpha + 0.2).min(1.0) } else { alpha }, true, is_opaque, if is_weld { -1.5 } else { 0.0 }, None);
+            scene.add_quad_smooth(
+                cam,
+                v0,
+                v1,
+                v2,
+                v3,
+                Some(n_mid),
+                col,
+                if is_weld { (alpha + 0.2).min(1.0) } else { alpha },
+                true,
+                is_opaque,
+                if is_weld { -1.5 } else { 0.0 },
+                None,
+            );
 
             if !is_opaque && ip % 2 == 0 {
                 let p_end = -half_sw + ((ip + 2).min(seg_phi) as f32 / seg_phi as f32) * sweep_rad;
@@ -886,7 +1274,20 @@ fn build_elbow_3d(
                 let (i1, _) = ring_frame(p0, a1, r_in);
                 let (i2, _) = ring_frame(p_end, a1, r_in);
                 let (i3, _) = ring_frame(p_end, a0, r_in);
-                scene.add_quad_smooth(cam, i0, i1, i2, i3, Some(n_mid.scale(-1.0)), steel_in, (alpha * 0.55).max(0.22), true, false, 0.5, None);
+                scene.add_quad_smooth(
+                    cam,
+                    i0,
+                    i1,
+                    i2,
+                    i3,
+                    Some(n_mid.scale(-1.0)),
+                    steel_in,
+                    (alpha * 0.55).max(0.22),
+                    true,
+                    false,
+                    0.5,
+                    None,
+                );
             }
         }
     }
@@ -900,12 +1301,24 @@ fn build_elbow_3d(
             let (o0, _) = ring_frame(ep, a0, r_out);
             let (o1, _) = ring_frame(ep, a1, r_out);
             let (i1, _) = ring_frame(ep, a1, r_in);
-            scene.add_quad_smooth(cam, i0, o0, o1, i1, Some(end_n), Color32::from_rgb(174, 184, 198), (alpha + 0.15).min(1.0), true, false, 0.0, None);
+            scene.add_quad_smooth(
+                cam,
+                i0,
+                o0,
+                o1,
+                i1,
+                Some(end_n),
+                steel_out,
+                (alpha + 0.15).min(1.0),
+                true,
+                false,
+                0.0,
+                None,
+            );
         }
     }
 }
 
-/// Smooth 3D Pipe TEE vertical branch + prominent saddle weld collar!
 #[allow(clippy::too_many_arguments)]
 fn build_tee_branch_3d(
     scene: &mut Scene3D,
@@ -966,7 +1379,7 @@ fn build_tee_branch_3d(
             V3::new(r_out * a1.cos(), branch_top_y, -r_out * a1.sin()),
             V3::new(r_in * a1.cos(), branch_top_y, -r_in * a1.sin()),
             Some(V3::new(0.0, 1.0, 0.0)),
-            Color32::from_rgb(175, 185, 200),
+            steel_out,
             (alpha + 0.15).min(1.0),
             true,
             false,
@@ -976,47 +1389,80 @@ fn build_tee_branch_3d(
     }
 }
 
-fn build_cal_block_3d(scene: &mut Scene3D, cam: &Camera3D, state: &SimState, steel: Color32, alpha: f32) {
+/// Builds TRUE CAD-accurate 3D Calibration Blocks with real perforated holes, slots, steps & coatings!
+fn build_cal_block_3d(
+    scene: &mut Scene3D,
+    cam: &Camera3D,
+    state: &SimState,
+    steel: Color32,
+    alpha: f32,
+) {
     let ux = V3::new(1.0, 0.0, 0.0);
     let uy = V3::new(0.0, 1.0, 0.0);
     let uz = V3::new(0.0, 0.0, 1.0);
-    let perspex = Color32::from_rgb(195, 222, 240);
-    let hole_col = Color32::from_rgb(30, 195, 245);
+    let bore_dark = Color32::from_rgb(76, 84, 96);
+    let perspex_col = Color32::from_rgb(185, 222, 245);
 
     match state.cal_block {
-        // ISO 2400 IIW V1 Block (300 x 100 x 25 mm): Left 200mm rect + Right R100 quadrant + Ø50 Perspex insert + 85/91mm step!
+        // =========================================================================
+        // TRUE IIW TYPE 1 / V1 BLOCK (300 x 100 x 25 mm) WITH REAL OPEN Ø50mm BORE!
+        // =========================================================================
         CalBlock::V1 => {
             if state.v1_flat_25mm {
-                // Lying flat (25 mm thickness vertical)
-                scene.add_box(cam, V3::new(0.0, 12.5, 0.0), ux, uy, uz, 150.0, 12.5, 50.0, steel, alpha, true, 0.0, None);
+                scene.add_box(
+                    cam,
+                    V3::new(0.0, 12.5, 0.0),
+                    ux,
+                    uy,
+                    uz,
+                    150.0,
+                    12.5,
+                    50.0,
+                    steel,
+                    alpha,
+                    true,
+                    0.0,
+                    None,
+                );
+                return;
+            }
+            let hz = 12.5_f32;
+            let top_y = 25.0_f32;
+            let bot_y = top_y - 100.0;
+            let hole_cx = -150.0 + 38.1; // -111.9 mm
+            let hole_cy = if state.v1_flipped_bottom {
+                top_y - 65.0
             } else {
-                // Standing (100 mm height vertical, 25 mm thickness along Z, x in [-150..+150], top y = +25)
-                let hz = 12.5_f32;
-                let top_y = 25.0_f32;
-                // Left main body: x in [-150..+50], y in [-75..+25] (with 85mm left step cut!)
-                scene.add_box(cam, V3::new(-139.0, top_y - 42.5, 0.0), ux, uy, uz, 11.0, 42.5, hz, steel, alpha, true, 0.0, None);
-                scene.add_box(cam, V3::new(-39.0, top_y - 50.0, 0.0), ux, uy, uz, 89.0, 50.0, hz, steel, alpha, true, 0.0, None);
-                // Right R100 curved quadrant centered at (x=+50, y=+25) sweeping 0..90 deg!
-                let segs = 18;
-                let cx = 50.0_f32;
-                let cy = top_y;
-                for i in 0..segs {
-                    let a0 = (i as f32 / segs as f32) * FRAC_PI_2;
-                    let a1 = ((i + 1) as f32 / segs as f32) * FRAC_PI_2;
-                    let x0 = cx + 100.0 * a0.sin();
-                    let y0 = cy - 100.0 * a0.cos();
-                    let x1 = cx + 100.0 * a1.sin();
-                    let y1 = cy - 100.0 * a1.cos();
-                    let amid = 0.5 * (a0 + a1);
-                    let n_arc = V3::new(amid.sin(), -amid.cos(), 0.0).norm();
-                    // Curved outer face of R100 quadrant
+                top_y - 35.0
+            };
+            let sdh_cy = if state.v1_flipped_bottom {
+                top_y - 15.0
+            } else {
+                top_y - 85.0
+            };
+
+            // 1. Left Perforated Section x in [-150.0 .. -75.0], y in [bot_y .. top_y]
+            //    Radially meshed around Ø50mm hole (R = 25.0) so you literally see through the bore!
+            let x_split = -75.0_f32;
+            let n_rad = 32;
+            for i in 0..n_rad {
+                let a0 = (i as f32 / n_rad as f32) * TAU;
+                let a1 = ((i + 1) as f32 / n_rad as f32) * TAU;
+                let d0 = [a0.cos(), a0.sin()];
+                let d1 = [a1.cos(), a1.sin()];
+                let in0 = [hole_cx + 25.0 * d0[0], hole_cy + 25.0 * d0[1]];
+                let in1 = [hole_cx + 25.0 * d1[0], hole_cy + 25.0 * d1[1]];
+                let out0 = ray_rect_boundary([hole_cx, hole_cy], d0, -150.0, x_split, bot_y, top_y);
+                let out1 = ray_rect_boundary([hole_cx, hole_cy], d1, -150.0, x_split, bot_y, top_y);
+
+                for &zf in &[-hz, hz] {
                     scene.add_quad_smooth(
                         cam,
-                        V3::new(x0, y0, -hz),
-                        V3::new(x1, y1, -hz),
-                        V3::new(x1, y1, hz),
-                        V3::new(x0, y0, hz),
-                        Some(n_arc),
+                        V3::new(in0[0], in0[1], zf),
+                        V3::new(out0[0], out0[1], zf),
+                        V3::new(out1[0], out1[1], zf),
+                        V3::new(in1[0], in1[1], zf),
+                        Some(V3::new(0.0, 0.0, zf.signum())),
                         steel,
                         alpha,
                         true,
@@ -1024,106 +1470,136 @@ fn build_cal_block_3d(scene: &mut Scene3D, cam: &Camera3D, state: &SimState, ste
                         0.0,
                         None,
                     );
-                    // Front & back quadrant slices
-                    for &zf in &[-hz, hz] {
-                        let nz = V3::new(0.0, 0.0, zf.signum());
-                        scene.add_quad_smooth(
-                            cam,
-                            V3::new(cx, cy, zf),
-                            V3::new(x0, y0, zf),
-                            V3::new(x1, y1, zf),
-                            V3::new(cx, cy, zf),
-                            Some(nz),
-                            steel,
-                            alpha,
-                            true,
-                            false,
-                            0.0,
-                            None,
-                        );
-                    }
                 }
-                // Top face over R100 quadrant (x in [+50..+150])
+                // Inner cylindrical wall of Ø50 mm bore!
+                let amid = 0.5 * (a0 + a1);
+                let n_bore = V3::new(-amid.cos(), -amid.sin(), 0.0).norm();
                 scene.add_quad_smooth(
                     cam,
-                    V3::new(50.0, top_y, -hz),
-                    V3::new(150.0, top_y, -hz),
-                    V3::new(150.0, top_y, hz),
-                    V3::new(50.0, top_y, hz),
-                    Some(uy),
-                    steel,
+                    V3::new(in0[0], in0[1], -hz),
+                    V3::new(in1[0], in1[1], -hz),
+                    V3::new(in1[0], in1[1], hz),
+                    V3::new(in0[0], in0[1], hz),
+                    Some(n_bore),
+                    bore_dark,
                     alpha,
                     true,
                     false,
                     0.0,
                     None,
                 );
-                // Ø50 mm Perspex circular insert centered at x_b=120 -> x=-30, y=top_y-35=-10!
-                let px = -30.0_f32;
-                let py = top_y - 35.0;
-                let psegs = 20;
-                for i in 0..psegs {
-                    let a0 = (i as f32 / psegs as f32) * TAU;
-                    let a1 = ((i + 1) as f32 / psegs as f32) * TAU;
-                    for &zf in &[-(hz + 0.4), hz + 0.4] {
+                // Optional Perspex acrylic cylinder insert
+                if state.v1_perspex_insert {
+                    for &zf in &[-hz + 0.5, hz - 0.5] {
                         scene.add_quad_smooth(
                             cam,
-                            V3::new(px, py, zf),
-                            V3::new(px + 25.0 * a0.cos(), py + 25.0 * a0.sin(), zf),
-                            V3::new(px + 25.0 * a1.cos(), py + 25.0 * a1.sin(), zf),
-                            V3::new(px, py, zf),
+                            V3::new(hole_cx, hole_cy, zf),
+                            V3::new(in0[0], in0[1], zf),
+                            V3::new(in1[0], in1[1], zf),
+                            V3::new(hole_cx, hole_cy, zf),
                             Some(V3::new(0.0, 0.0, zf.signum())),
-                            perspex,
-                            0.85,
+                            perspex_col,
+                            0.55,
                             false,
                             false,
-                            -2.0,
+                            -0.5,
                             None,
                         );
                     }
                 }
-                // Engraved index mark at x=+50 (200mm mark)
-                scene.add_box(cam, V3::new(50.0, top_y + 0.6, 0.0), ux, uy, uz, 0.8, 0.8, hz + 0.5, Color32::YELLOW, 1.0, false, -3.0, None);
             }
-        }
+            // Outer rim faces of left section (Left edge x=-150, Top [-150..x_split], Bottom [-150..x_split])
+            scene.add_quad_smooth(cam, V3::new(-150.0, bot_y, -hz), V3::new(-150.0, top_y, -hz), V3::new(-150.0, top_y, hz), V3::new(-150.0, bot_y, hz), Some(ux.scale(-1.0)), steel, alpha, true, false, 0.0, None);
+            scene.add_quad_smooth(cam, V3::new(-150.0, top_y, -hz), V3::new(x_split, top_y, -hz), V3::new(x_split, top_y, hz), V3::new(-150.0, top_y, hz), Some(uy), steel, alpha, true, false, 0.0, None);
+            scene.add_quad_smooth(cam, V3::new(-150.0, bot_y, -hz), V3::new(x_split, bot_y, -hz), V3::new(x_split, bot_y, hz), V3::new(-150.0, bot_y, hz), Some(uy.scale(-1.0)), steel, alpha, true, false, 0.0, None);
 
-        // ISO 7963 IIW V2 Miniature Block (75 x 43 x 20 mm): Left R25 arc + Right R50 arc concentric at (0, top_y) + Ø5mm hole!
-        CalBlock::V2 => {
-            let scale = 2.0_f32; // Display 2x larger in 3D studio for clear inspection!
-            let top_y = 25.0_f32;
-            let hz = 16.0_f32;
-            let h_blk = 43.0 * scale;
-            let r25 = 25.0 * scale;
-            let r50 = 50.0 * scale;
-            // Build perimeter points of true ISO 7963 V2 silhouette:
-            // Top flat edge (-r25..+r50, top_y), Right R50 arc down to y=top_y-h_blk, Bottom flat edge, Left R25 arc up to (-r25, top_y)
-            let mut perim = Vec::new();
-            // Right R50 arc from angle 0 (right) down to y = h_blk (asin(43/50) = 59.3 deg)
-            let max_r50_ang = (43.0_f32 / 50.0).asin();
-            for i in 0..=14 {
-                let a = (i as f32 / 14.0) * max_r50_ang;
-                perim.push([r50 * a.cos(), top_y - r50 * a.sin()]);
-            }
-            // Bottom flat edge going left from (r50*cos(59.3°), top_y - h_blk) to (-12*scale, top_y - h_blk)
-            perim.push([-10.0 * scale, top_y - h_blk]);
-            // Left R25 arc from bottom-left up to (-r25, top_y)
-            for i in 0..=12 {
-                let a = FRAC_PI_2 - (i as f32 / 12.0) * FRAC_PI_2;
-                perim.push([-r25 * a.cos(), top_y - r25 * a.sin()]);
-            }
-            // Extrude V2 front/back/side faces cleanly
-            let center_pt = [8.0 * scale, top_y - 18.0 * scale];
-            for w in 0..perim.len() {
-                let a = perim[w];
-                let b = perim[(w + 1) % perim.len()];
-                let edge_n = V3::new(a[1] - b[1], b[0] - a[0], 0.0).norm();
+            // Ø1.5 mm SDH dark pin cylinder at (hole_cx, sdh_cy)
+            scene.add_cylinder(
+                cam,
+                V3::new(hole_cx, sdh_cy, -hz - 0.3),
+                uz,
+                ux,
+                1.2,
+                hz * 2.0 + 0.6,
+                10,
+                Color32::from_rgb(20, 24, 30),
+                1.0,
+                false,
+                -2.0,
+            );
+
+            // 2. Center Rectangular Body x in [-75.0 .. +50.0] (x_b = 75..200, full 100mm height)
+            scene.add_box(
+                cam,
+                V3::new(-12.5, top_y - 50.0, 0.0),
+                ux,
+                uy,
+                uz,
+                62.5,
+                50.0,
+                hz,
+                steel,
+                alpha,
+                true,
+                0.0,
+                None,
+            );
+
+            // 3. 2.0 mm Wide x 15.0 mm Deep Resolution Slot Bridge at x in [+50.0 .. +52.0] (depth 85.0 mm!)
+            scene.add_box(
+                cam,
+                V3::new(51.0, top_y - 42.5, 0.0),
+                ux,
+                uy,
+                uz,
+                1.0,
+                42.5,
+                hz,
+                steel,
+                alpha,
+                true,
+                0.0,
+                None,
+            );
+
+            // 4. Right 91.0 mm Step Shelf (x in [+52.0 .. +91.46]) + R100 Curved Quadrant up to (+150.0, top_y)!
+            let max_ang = (91.0_f32 / 100.0).asin(); // 65.5 deg from horizontal (+x) downward
+            // Shelf box x in [+52.0 .. +91.46]
+            let x_arc_bot = 50.0 + 100.0 * max_ang.cos(); // 91.46
+            let shelf_w = (x_arc_bot - 52.0) * 0.5;
+            scene.add_box(
+                cam,
+                V3::new(52.0 + shelf_w, top_y - 45.5, 0.0),
+                ux,
+                uy,
+                uz,
+                shelf_w,
+                45.5,
+                hz,
+                steel,
+                alpha,
+                true,
+                0.0,
+                None,
+            );
+            // Remaining R100 curved wedge x in [91.46 .. 150.0]
+            let segs = 22;
+            for i in 0..segs {
+                let a0 = max_ang * (1.0 - i as f32 / segs as f32);
+                let a1 = max_ang * (1.0 - (i + 1) as f32 / segs as f32);
+                let x0 = 50.0 + 100.0 * a0.cos();
+                let y0 = top_y - 100.0 * a0.sin();
+                let x1 = 50.0 + 100.0 * a1.cos();
+                let y1 = top_y - 100.0 * a1.sin();
+                let amid = 0.5 * (a0 + a1);
+                let n_arc = V3::new(amid.cos(), -amid.sin(), 0.0).norm();
                 scene.add_quad_smooth(
                     cam,
-                    V3::new(a[0], a[1], -hz),
-                    V3::new(b[0], b[1], -hz),
-                    V3::new(b[0], b[1], hz),
-                    V3::new(a[0], a[1], hz),
-                    Some(edge_n),
+                    V3::new(x0, y0, -hz),
+                    V3::new(x1, y1, -hz),
+                    V3::new(x1, y1, hz),
+                    V3::new(x0, y0, hz),
+                    Some(n_arc),
                     steel,
                     alpha,
                     true,
@@ -1134,10 +1610,10 @@ fn build_cal_block_3d(scene: &mut Scene3D, cam: &Camera3D, state: &SimState, ste
                 for &zf in &[-hz, hz] {
                     scene.add_quad_smooth(
                         cam,
-                        V3::new(center_pt[0], center_pt[1], zf),
-                        V3::new(a[0], a[1], zf),
-                        V3::new(b[0], b[1], zf),
-                        V3::new(center_pt[0], center_pt[1], zf),
+                        V3::new(x_arc_bot, top_y, zf),
+                        V3::new(x0, y0, zf),
+                        V3::new(x1, y1, zf),
+                        V3::new(x_arc_bot, top_y, zf),
                         Some(V3::new(0.0, 0.0, zf.signum())),
                         steel,
                         alpha,
@@ -1148,98 +1624,461 @@ fn build_cal_block_3d(scene: &mut Scene3D, cam: &Camera3D, state: &SimState, ste
                     );
                 }
             }
-            // Ø5 mm Reference Hole at (0, top_y - 15*scale)
-            scene.add_box(cam, V3::new(0.0, top_y - 15.0 * scale, 0.0), ux, uy, uz, 2.5 * scale, 2.5 * scale, hz + 1.0, hole_col, 0.95, false, -3.0, None);
-            // Concentric index mark at x=0
-            scene.add_box(cam, V3::new(0.0, top_y + 0.8, 0.0), ux, uy, uz, 1.0, 1.0, hz + 0.5, Color32::YELLOW, 1.0, false, -3.0, None);
+            scene.add_quad_smooth(
+                cam,
+                V3::new(x_arc_bot, top_y, -hz),
+                V3::new(150.0, top_y, -hz),
+                V3::new(150.0, top_y, hz),
+                V3::new(x_arc_bot, top_y, hz),
+                Some(uy),
+                steel,
+                alpha,
+                true,
+                false,
+                0.0,
+                None,
+            );
+            // Yellow engraved R100 Zero Index line at x = +50 (200mm)
+            scene.add_box(
+                cam,
+                V3::new(50.0, top_y + 0.4, 0.0),
+                ux,
+                uy,
+                uz,
+                0.6,
+                0.5,
+                hz + 0.3,
+                Color32::from_rgb(255, 225, 65),
+                1.0,
+                false,
+                -2.5,
+                None,
+            );
         }
 
-        // ASME Sec V Art 4 Basic Block with staggered 1/4T, 1/2T, 3/4T SDHs + OD/ID notches!
-        CalBlock::Asme => {
-            let h = (state.wall_thickness_mm * 2.2).clamp(32.0, 75.0);
+        // =========================================================================
+        // TRUE ISO 7963 V2 BLOCK (75 x 43 mm) WITH SLOPED TANGENT EDGE & OPEN HOLE!
+        // =========================================================================
+        CalBlock::V2 => {
+            let sc = 2.0_f32;
             let top_y = 25.0_f32;
-            scene.add_box(cam, V3::new(0.0, top_y - h * 0.5, 0.0), ux, uy, uz, 120.0, h * 0.5, 32.0, steel, alpha, true, 0.0, None);
-            for &(hx, frac) in &[(-20.0_f32, 0.25_f32), (0.0, 0.50), (20.0, 0.75)] {
-                scene.add_box(cam, V3::new(hx, top_y - h * frac, 0.0), ux, uy, uz, 2.5, 2.5, 33.5, hole_col, 0.98, false, -2.5, None);
+            let hz = 12.5_f32;
+            let hole_c = [-2.5 * sc, top_y - 20.0 * sc];
+            let hole_r = (if state.v2_hole_5mm { 2.5 } else { 0.85 }) * sc;
+
+            // Exact perimeter vertices in 3D XY:
+            // Top (-25..+50), Right R50 arc down to (25.51, 43.0), Sloped tangent to (-12.24, 21.80), Left R25 arc up to (-25, 0)!
+            let mut perim = Vec::with_capacity(48);
+            for i in 0..12 {
+                let x = -25.0 + (i as f32 / 12.0) * 75.0;
+                perim.push([x * sc, top_y]);
             }
-            // 2% T OD and ID EDM notches
-            scene.add_box(cam, V3::new(65.0, top_y - 1.2, 0.0), ux, uy, uz, 1.5, 1.5, 22.0, Color32::YELLOW, 0.95, false, -2.5, None);
-            scene.add_box(cam, V3::new(-65.0, top_y - h + 1.2, 0.0), ux, uy, uz, 1.5, 1.5, 22.0, Color32::YELLOW, 0.95, false, -2.5, None);
+            let max_r50 = (43.0_f32 / 50.0).asin(); // 59.32 deg
+            for i in 0..=14 {
+                let a = (i as f32 / 14.0) * max_r50;
+                perim.push([50.0 * a.cos() * sc, top_y - 50.0 * a.sin() * sc]);
+            }
+            // Straight diagonal tangent edge from (25.51, 43.0) to (-12.24, 21.80)
+            for i in 1..=8 {
+                let t = i as f32 / 8.0;
+                let x = 25.51 + t * (-12.24 - 25.51);
+                let y = 43.0 + t * (21.80 - 43.0);
+                perim.push([x * sc, top_y - y * sc]);
+            }
+            // Left R25 arc from (-12.24, 21.80) [angle = acos(-12.24/25) = 119.3° -> sin/cos from +y] up to (-25, 0)
+            let ang_tan = (21.80_f32 / 25.0).asin(); // 60.7 deg below -x
+            for i in 1..12 {
+                let a = ang_tan * (1.0 - i as f32 / 12.0);
+                perim.push([-25.0 * a.cos() * sc, top_y - 25.0 * a.sin() * sc]);
+            }
+
+            // Connect each perimeter segment directly to the circular hole ring around `hole_c` -> TRUE OPEN THROUGH-HOLE!
+            let n = perim.len();
+            for i in 0..n {
+                let p0 = perim[i];
+                let p1 = perim[(i + 1) % n];
+                let a0 = (p0[1] - hole_c[1]).atan2(p0[0] - hole_c[0]);
+                let a1 = (p1[1] - hole_c[1]).atan2(p1[0] - hole_c[0]);
+                let h0 = [hole_c[0] + hole_r * a0.cos(), hole_c[1] + hole_r * a0.sin()];
+                let h1 = [hole_c[0] + hole_r * a1.cos(), hole_c[1] + hole_r * a1.sin()];
+
+                // Outer edge quad
+                let edge_n = V3::new(p0[1] - p1[1], p1[0] - p0[0], 0.0).norm();
+                scene.add_quad_smooth(
+                    cam,
+                    V3::new(p0[0], p0[1], -hz),
+                    V3::new(p1[0], p1[1], -hz),
+                    V3::new(p1[0], p1[1], hz),
+                    V3::new(p0[0], p0[1], hz),
+                    Some(edge_n),
+                    steel,
+                    alpha,
+                    true,
+                    false,
+                    0.0,
+                    None,
+                );
+                // Inner hole cylindrical bore quad
+                let bore_n = V3::new(-a0.cos(), -a0.sin(), 0.0).norm();
+                scene.add_quad_smooth(
+                    cam,
+                    V3::new(h0[0], h0[1], -hz),
+                    V3::new(h1[0], h1[1], -hz),
+                    V3::new(h1[0], h1[1], hz),
+                    V3::new(h0[0], h0[1], hz),
+                    Some(bore_n),
+                    bore_dark,
+                    alpha,
+                    true,
+                    false,
+                    0.0,
+                    None,
+                );
+                // Front & back perforated ring quads!
+                for &zf in &[-hz, hz] {
+                    scene.add_quad_smooth(
+                        cam,
+                        V3::new(h0[0], h0[1], zf),
+                        V3::new(p0[0], p0[1], zf),
+                        V3::new(p1[0], p1[1], zf),
+                        V3::new(h1[0], h1[1], zf),
+                        Some(V3::new(0.0, 0.0, zf.signum())),
+                        steel,
+                        alpha,
+                        true,
+                        false,
+                        0.0,
+                        None,
+                    );
+                }
+            }
+            // Concentric index mark at x = 0
+            scene.add_box(
+                cam,
+                V3::new(0.0, top_y + 0.5, 0.0),
+                ux,
+                uy,
+                uz,
+                0.8,
+                0.5,
+                hz + 0.3,
+                Color32::from_rgb(255, 225, 65),
+                1.0,
+                false,
+                -2.5,
+                None,
+            );
         }
 
-        // 5-Step Steel Calibration Wedge (5, 10, 15, 20, 25 mm)
+        // =========================================================================
+        // ASME SEC V BASIC BLOCK (T-434.2.1)
+        // =========================================================================
+        CalBlock::Asme => {
+            let h = (state.wall_thickness_mm * 2.0).clamp(32.0, 76.0);
+            let top_y = 25.0_f32;
+            let hz = 30.0_f32;
+            scene.add_box(
+                cam,
+                V3::new(0.0, top_y - h * 0.5, 0.0),
+                ux,
+                uy,
+                uz,
+                120.0,
+                h * 0.5,
+                hz,
+                steel,
+                alpha,
+                true,
+                0.0,
+                None,
+            );
+            for &(hx, frac) in &[(-25.0_f32, 0.25_f32), (0.0, 0.50), (25.0, 0.75)] {
+                scene.add_cylinder(
+                    cam,
+                    V3::new(hx, top_y - h * frac, -hz - 0.5),
+                    uz,
+                    ux,
+                    2.6,
+                    hz * 2.0 + 1.0,
+                    12,
+                    Color32::from_rgb(35, 200, 245),
+                    0.98,
+                    false,
+                    -2.5,
+                );
+            }
+            scene.add_box(
+                cam,
+                V3::new(70.0, top_y - 1.2, 0.0),
+                ux,
+                uy,
+                uz,
+                1.4,
+                1.4,
+                hz + 0.4,
+                Color32::YELLOW,
+                0.95,
+                false,
+                -2.5,
+                None,
+            );
+            scene.add_box(
+                cam,
+                V3::new(-70.0, top_y - h + 1.2, 0.0),
+                ux,
+                uy,
+                uz,
+                1.4,
+                1.4,
+                hz + 0.4,
+                Color32::YELLOW,
+                0.95,
+                false,
+                -2.5,
+                None,
+            );
+        }
+
+        // =========================================================================
+        // 5-STEP CALIBRATION WEDGE (5, 10, 15, 20, 25 mm)
+        // =========================================================================
         CalBlock::StepWedge => {
             for s in 0..5 {
                 let x = -80.0 + s as f32 * 40.0;
                 let h = (s + 1) as f32 * 10.0;
-                scene.add_box(cam, V3::new(x, 25.0 - h * 0.5, 0.0), ux, uy, uz, 20.0, h * 0.5, 26.0, steel, alpha, true, 0.0, None);
+                scene.add_box(
+                    cam,
+                    V3::new(x, 25.0 - h * 0.5, 0.0),
+                    ux,
+                    uy,
+                    uz,
+                    20.0,
+                    h * 0.5,
+                    24.0,
+                    steel,
+                    alpha,
+                    true,
+                    0.0,
+                    None,
+                );
+            }
+        }
+
+        // =========================================================================
+        // CORROSION & PITTING STEP BLOCK (Erosion Bowl + FBH Blind Holes + Pitting + Coating!)
+        // =========================================================================
+        CalBlock::CorrosionBlock => {
+            let top_y = 25.0_f32;
+            let hz = 24.0_f32;
+            let y_sc = 2.0_f32;
+            let slices = 44;
+            for i in 0..slices {
+                let x0 = -110.0 + (i as f32 / slices as f32) * 220.0;
+                let x1 = -110.0 + ((i + 1) as f32 / slices as f32) * 220.0;
+                let (bw0, _, pit0) = corrosion_block_profile_at(x0);
+                let (bw1, _, _) = corrosion_block_profile_at(x1);
+                let yb0 = top_y - bw0 * y_sc;
+                let yb1 = top_y - bw1 * y_sc;
+                let bot_col = if pit0 {
+                    Color32::from_rgb(155, 95, 58)
+                } else {
+                    steel
+                };
+
+                // Top face
+                scene.add_quad_smooth(cam, V3::new(x0, top_y, -hz), V3::new(x1, top_y, -hz), V3::new(x1, top_y, hz), V3::new(x0, top_y, hz), Some(uy), steel, alpha, true, false, 0.0, None);
+                // Corroded/eroded bottom profile face
+                let bn = V3::new(yb0 - yb1, x0 - x1, 0.0).norm();
+                scene.add_quad_smooth(cam, V3::new(x0, yb0, -hz), V3::new(x1, yb1, -hz), V3::new(x1, yb1, hz), V3::new(x0, yb0, hz), Some(bn), bot_col, alpha, true, false, 0.0, None);
+                // Front & back walls
+                for &zf in &[-hz, hz] {
+                    scene.add_quad_smooth(cam, V3::new(x0, yb0, zf), V3::new(x0, top_y, zf), V3::new(x1, top_y, zf), V3::new(x1, yb1, zf), Some(V3::new(0.0, 0.0, zf.signum())), steel, alpha, true, false, 0.0, None);
+                }
+            }
+            // Left & right end caps
+            scene.add_quad_smooth(cam, V3::new(-110.0, top_y - 40.0, -hz), V3::new(-110.0, top_y, -hz), V3::new(-110.0, top_y, hz), V3::new(-110.0, top_y - 40.0, hz), Some(ux.scale(-1.0)), steel, alpha, true, false, 0.0, None);
+            scene.add_quad_smooth(cam, V3::new(110.0, top_y - 21.0, -hz), V3::new(110.0, top_y, -hz), V3::new(110.0, top_y, hz), V3::new(110.0, top_y - 21.0, hz), Some(ux), steel, alpha, true, false, 0.0, None);
+
+            // Render the two machined Flat-Bottom Holes rising from the 16mm step bottom!
+            for &(fx, f_depth, f_dia) in &[(12.0_f32, 9.5_f32, 4.2_f32), (38.0, 11.5, 2.5)] {
+                let y_bot = top_y - 16.0 * y_sc;
+                let h_cyl = (16.0 - f_depth) * y_sc;
+                scene.add_cylinder(
+                    cam,
+                    V3::new(fx, y_bot, 0.0),
+                    uy,
+                    ux,
+                    f_dia,
+                    h_cyl,
+                    14,
+                    Color32::from_rgb(40, 210, 250),
+                    0.92,
+                    false,
+                    -2.5,
+                );
+            }
+            // Optional top paint/epoxy coating layer!
+            if state.coating_thickness_mm > 0.05 {
+                scene.add_box(
+                    cam,
+                    V3::new(0.0, top_y + 0.8, 0.0),
+                    ux,
+                    uy,
+                    uz,
+                    110.0,
+                    0.8,
+                    hz,
+                    Color32::from_rgb(46, 145, 105),
+                    0.88,
+                    false,
+                    -1.2,
+                    None,
+                );
             }
         }
         CalBlock::None => {}
     }
 }
 
-/// Renders a crisp, unmistakable, articulated 3D Ultrasonic Probe with depth priority so it NEVER disappears into the pipe shell!
-#[allow(clippy::too_many_arguments)]
-fn add_3d_probe_mesh(
+/// Renders authentic 3D Olympus transducers:
+/// - Direct Contact (cylindrical knurled body, no wedge!)
+/// - Delay-Line (translucent Rexolite column + V202 crystal)
+/// - Dual-Element D790 (split cylindrical body with acoustic barrier!)
+/// - Removable Rexolite / Perspex Angle Shoe ("Sepatu Wedge") with crystal screwed onto angled back!
+fn add_realistic_3d_probe(
     scene: &mut Scene3D,
     cam: &Camera3D,
+    state: &SimState,
     surface_pos: V3,
     normal: V3,
     axial_tan: V3,
-    wedge_col: Color32,
     dir_right: bool,
-    is_zero: bool,
 ) {
     let dir = if dir_right { 1.0 } else { -1.0 };
     let ux = axial_tan.scale(dir).norm();
     let uy = normal.norm();
     let uz = ux.cross(uy).norm();
-    let probe_outline = Some(Color32::from_rgb(20, 24, 30));
-    // Give probe a slight foreground depth bias when facing camera so it cleanly sits ON TOP of the curved pipe!
+    let outline = Some(Color32::from_rgb(18, 22, 28));
     let n_cam = cam.transform_dir(uy);
     let bias = if n_cam.z <= 0.15 { -18.0 } else { 0.0 };
 
-    // 1. Bright cyan couplant film pad on steel surface
-    scene.add_box(
-        cam,
-        surface_pos.add(uy.scale(1.2)),
-        ux,
-        uy,
-        uz,
-        16.5,
-        1.2,
-        12.5,
-        Color32::from_rgb(35, 240, 255),
-        0.95,
-        false,
-        bias,
-        None,
-    );
+    // Scale physical crystal radius smoothly (Ø6.35..25.4mm -> visual radius 6.5..16.5mm)
+    let crys_r = (state.crystal_dia_mm * 0.68).clamp(5.5, 16.5);
 
-    if is_zero {
-        // 0-degree cylindrical-style compression transducer
-        scene.add_box(cam, surface_pos.add(uy.scale(14.5)), ux, uy, uz, 12.5, 12.5, 12.5, wedge_col, 1.0, false, bias - 1.0, probe_outline);
-        scene.add_box(cam, surface_pos.add(uy.scale(29.0)), ux, uy, uz, 10.0, 3.0, 10.0, Color32::from_rgb(205, 212, 220), 1.0, true, bias - 2.0, probe_outline);
-        scene.add_box(cam, surface_pos.add(uy.scale(35.0)), ux, uy, uz, 3.8, 4.5, 3.8, Color32::from_rgb(235, 210, 115), 1.0, true, bias - 3.0, probe_outline);
-    } else {
-        // Angled acrylic/perspex shear-wave wedge housing (clearly visible proportions)
-        let front_h = 14.5;
-        let back_h = 25.0;
-        let hx = 16.0;
-        let hz = 11.5;
-        let p = |sx: f32, y_off: f32, sz: f32| -> V3 {
-            surface_pos.add(ux.scale(sx * hx)).add(uy.scale(2.4 + y_off)).add(uz.scale(sz * hz))
+    // 1. Couplant Film Pad (disappears completely when Couplant == NoneAir!)
+    if let Some(c_col) = state.couplant.film_color() {
+        let pad_hx = if state.wedge_shoe.is_angled() {
+            crys_r + 6.5
+        } else {
+            crys_r + 2.0
         };
-        scene.add_quad_smooth(cam, p(-1.0, back_h, -1.0), p(-1.0, back_h, 1.0), p(1.0, front_h, 1.0), p(1.0, front_h, -1.0), Some(uy), wedge_col, 1.0, false, false, bias - 1.0, probe_outline);
-        scene.add_quad_smooth(cam, p(1.0, 0.0, -1.0), p(1.0, front_h, -1.0), p(1.0, front_h, 1.0), p(1.0, 0.0, 1.0), Some(ux), wedge_col, 1.0, false, false, bias - 1.0, probe_outline);
-        scene.add_quad_smooth(cam, p(-1.0, 0.0, -1.0), p(-1.0, 0.0, 1.0), p(-1.0, back_h, 1.0), p(-1.0, back_h, -1.0), Some(ux.scale(-1.0)), wedge_col, 1.0, false, false, bias - 1.0, probe_outline);
-        scene.add_quad_smooth(cam, p(-1.0, 0.0, 1.0), p(1.0, 0.0, 1.0), p(1.0, front_h, 1.0), p(-1.0, back_h, 1.0), Some(uz), wedge_col, 1.0, false, false, bias - 1.0, probe_outline);
-        scene.add_quad_smooth(cam, p(-1.0, 0.0, -1.0), p(-1.0, back_h, -1.0), p(1.0, front_h, -1.0), p(1.0, 0.0, -1.0), Some(uz.scale(-1.0)), wedge_col, 1.0, false, false, bias - 1.0, probe_outline);
+        scene.add_box(
+            cam,
+            surface_pos.add(uy.scale(0.8)),
+            ux,
+            uy,
+            uz,
+            pad_hx,
+            0.8,
+            crys_r + 2.0,
+            c_col,
+            0.90,
+            false,
+            bias,
+            None,
+        );
+    }
 
-        // Dark charcoal grip collar + brushed steel piezoelectric transducer block
-        scene.add_box(cam, surface_pos.add(ux.scale(-5.5)).add(uy.scale(25.5)), ux, uy, uz, 8.0, 5.5, 9.0, Color32::from_rgb(198, 206, 216), 1.0, true, bias - 2.0, probe_outline);
-        // Gold/brass LEMO coaxial connector post on top
-        scene.add_box(cam, surface_pos.add(ux.scale(-6.5)).add(uy.scale(34.0)), ux, uy, uz, 3.2, 4.5, 3.2, Color32::from_rgb(235, 205, 110), 1.0, true, bias - 3.0, probe_outline);
+    match state.wedge_shoe {
+        WedgeShoe::NoneDirect => {
+            // Direct contact straight-beam transducer (NO WEDGE!): white alumina wearplate + dark knurled body + stainless collar + BNC
+            scene.add_cylinder(cam, surface_pos.add(uy.scale(1.2)), uy, ux, crys_r, 2.2, 18, Color32::from_rgb(230, 234, 240), 1.0, false, bias - 0.5);
+            scene.add_cylinder(cam, surface_pos.add(uy.scale(3.4)), uy, ux, crys_r, 17.0, 18, Color32::from_rgb(48, 52, 60), 1.0, true, bias - 1.0);
+            scene.add_cylinder(cam, surface_pos.add(uy.scale(20.4)), uy, ux, crys_r * 0.92, 5.0, 18, Color32::from_rgb(198, 206, 216), 1.0, true, bias - 1.5);
+            scene.add_cylinder(cam, surface_pos.add(uy.scale(25.4)), uy, ux, 3.6, 6.5, 12, Color32::from_rgb(225, 198, 105), 1.0, true, bias - 2.0);
+        }
+        WedgeShoe::DelayLine10mm => {
+            // Translucent honey Rexolite delay cylinder + compact high-freq V202 housing
+            scene.add_cylinder(cam, surface_pos.add(uy.scale(1.2)), uy, ux, crys_r, 12.5, 16, Color32::from_rgb(225, 188, 118), 0.86, false, bias - 0.8);
+            scene.add_cylinder(cam, surface_pos.add(uy.scale(13.7)), uy, ux, crys_r * 1.06, 13.0, 16, Color32::from_rgb(52, 58, 68), 1.0, true, bias - 1.3);
+            scene.add_cylinder(cam, surface_pos.add(uy.scale(26.7)), uy, ux, 3.2, 5.5, 12, Color32::from_rgb(225, 198, 105), 1.0, true, bias - 2.0);
+        }
+        WedgeShoe::DualRoof6Deg => {
+            // Olympus D790 Dual-Element Corrosion Transducer: Rexolite base + central dark cork barrier + twin top connectors!
+            scene.add_cylinder(cam, surface_pos.add(uy.scale(1.2)), uy, ux, crys_r * 1.05, 7.5, 18, Color32::from_rgb(218, 184, 118), 0.92, false, bias - 0.6);
+            scene.add_cylinder(cam, surface_pos.add(uy.scale(8.7)), uy, ux, crys_r * 1.05, 16.5, 18, Color32::from_rgb(42, 72, 88), 1.0, true, bias - 1.1);
+            // Acoustic barrier split line along X
+            scene.add_box(cam, surface_pos.add(uy.scale(13.0)), ux, uy, uz, crys_r * 1.08, 12.0, 0.7, Color32::from_rgb(18, 20, 24), 1.0, false, bias - 1.5, None);
+            for &z_off in &[-3.2_f32, 3.2] {
+                scene.add_cylinder(cam, surface_pos.add(uy.scale(25.2)).add(uz.scale(z_off)), uy, ux, 2.5, 6.0, 10, Color32::from_rgb(228, 202, 110), 1.0, true, bias - 2.0);
+            }
+        }
+        _ => {
+            // Angled Rexolite (warm amber) or Perspex (clear icy acrylic) Shoe ("Sepatu Wedge") + Screw-in Crystal!
+            let is_perspex = matches!(
+                state.wedge_shoe,
+                WedgeShoe::Perspex45 | WedgeShoe::Perspex60 | WedgeShoe::Perspex70
+            );
+            let shoe_col = if is_perspex {
+                Color32::from_rgb(185, 222, 248)
+            } else {
+                // Classic honey/amber Rexolite wedge with colored angle stripe!
+                Color32::from_rgb(222, 186, 122)
+            };
+            let shoe_alpha = if is_perspex { 0.78 } else { 0.90 };
+            let inc_rad = state.wedge_shoe.incident_angle_deg().to_radians();
+            let hx = (crys_r + 7.5).clamp(13.5, 22.0);
+            let hz = (crys_r + 2.5).clamp(8.5, 16.0);
+            let front_h = 9.0_f32;
+            let back_h = front_h + (2.0 * hx * inc_rad.tan()).clamp(8.0, 20.0);
+
+            let p = |sx: f32, y_off: f32, sz: f32| -> V3 {
+                surface_pos
+                    .add(ux.scale(sx * hx))
+                    .add(uy.scale(1.5 + y_off))
+                    .add(uz.scale(sz * hz))
+            };
+            let slope_n = uy.scale(inc_rad.cos()).add(ux.scale(inc_rad.sin())).norm();
+            scene.add_quad_smooth(cam, p(-1.0, back_h, -1.0), p(-1.0, back_h, 1.0), p(1.0, front_h, 1.0), p(1.0, front_h, -1.0), Some(slope_n), shoe_col, shoe_alpha, false, false, bias - 1.0, outline);
+            scene.add_quad_smooth(cam, p(1.0, 0.0, -1.0), p(1.0, front_h, -1.0), p(1.0, front_h, 1.0), p(1.0, 0.0, 1.0), Some(ux), shoe_col, shoe_alpha, false, false, bias - 1.0, outline);
+            scene.add_quad_smooth(cam, p(-1.0, 0.0, -1.0), p(-1.0, 0.0, 1.0), p(-1.0, back_h, 1.0), p(-1.0, back_h, -1.0), Some(ux.scale(-1.0)), shoe_col, shoe_alpha, false, false, bias - 1.0, outline);
+            scene.add_quad_smooth(cam, p(-1.0, 0.0, 1.0), p(1.0, 0.0, 1.0), p(1.0, front_h, 1.0), p(-1.0, back_h, 1.0), Some(uz), shoe_col, shoe_alpha, false, false, bias - 1.0, outline);
+            scene.add_quad_smooth(cam, p(-1.0, 0.0, -1.0), p(-1.0, back_h, -1.0), p(1.0, front_h, -1.0), p(1.0, 0.0, -1.0), Some(uz.scale(-1.0)), shoe_col, shoe_alpha, false, false, bias - 1.0, outline);
+
+            // White Beam-Exit Index Tick right at x = 0 on the wedge side!
+            scene.add_box(cam, surface_pos.add(uy.scale(4.2)), ux, uy, uz, 0.65, 2.8, hz + 0.35, Color32::WHITE, 1.0, false, bias - 1.8, None);
+
+            // Screw-in angle-beam transducer housing mounted perpendicular to sloped wedge face!
+            let mount_c = surface_pos
+                .add(ux.scale(-hx * 0.18))
+                .add(uy.scale(1.5 + 0.59 * back_h + 0.41 * front_h));
+            let tan_slope = ux.scale(inc_rad.cos()).sub(uy.scale(inc_rad.sin())).norm();
+            scene.add_cylinder(
+                cam,
+                mount_c,
+                slope_n,
+                tan_slope,
+                crys_r * 0.78,
+                11.5,
+                16,
+                state.wedge_shoe.color(),
+                1.0,
+                true,
+                bias - 2.2,
+            );
+            scene.add_cylinder(
+                cam,
+                mount_c.add(slope_n.scale(11.5)),
+                slope_n,
+                tan_slope,
+                3.0,
+                5.0,
+                10,
+                Color32::from_rgb(232, 205, 112),
+                1.0,
+                true,
+                bias - 2.8,
+            );
+        }
     }
 }

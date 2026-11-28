@@ -1,4 +1,14 @@
-# UT Studio — 3D Ultrasonic NDT Training Workstation
+# UT Studio — 3D Ultrasonic NDT Training Workstation *(BETA — 100% Free & Open Source)*
+
+> [!WARNING]
+> **Status Proyek: BETA (Gratis / Free & Open Source)**
+>
+> Aplikasi ini masih dalam tahap **pengembangan awal (Beta)**:
+> - **Visualisasi 3D**: Masih terdapat banyak ketidakakuratan pada geometri 3D, posisi probe, dan tampilan berkas gelombang.
+> - **Fisika Ultrasonik (UT)**: Simulasi fisika akustik, refleksi, atenuasi, kalibrasi, serta kurva DAC masih memiliki penyederhanaan dan beberapa kekeliruan dibandingkan kondisi inspeksi nyata di lapangan.
+> - **Tujuan Penggunaan**: Hanya untuk media belajar & latihan simulasi — **bukan** acuan resmi pengujian/sertifikasi NDT lapangan.
+> - **Pengembangan Berkelanjutan**: Proyek ini akan **terus di-update** secara berkala untuk memperbaiki model 3D, akurasi fisika UT, dan menambah fitur baru — dan **dipastikan tetap 100% GRATIS (Free)**.
+> - Masukan, koreksi teknis dari rekan-rekan NDT/UT Inspector, dan laporan bug sangat diterima melalui tab **[Issues](https://github.com/dead14/ut-ndt-studio/issues)**!
 
 Aplikasi desktop simulasi dan latihan **Ultrasonic Testing (UT / NDT)** berbasis **Rust** dan **egui (`eframe`)** dengan tampilan interaktif **3D + 2D** serta instrumen flaw detector digital (**Digital XT Pro**, **Digital UT-3**, dan **Analog UT-7**).
 
@@ -6,7 +16,7 @@ Aplikasi desktop simulasi dan latihan **Ultrasonic Testing (UT / NDT)** berbasis
 
 ---
 
-## Fitur Utama
+## Fitur Utama (Versi Beta)
 
 - **Mode Inspeksi Lengkap**:
   - **Standard UT** (Pulse-Echo, Through-Transmission, Tandem Pitch-Catch)
@@ -22,7 +32,7 @@ Aplikasi desktop simulasi dan latihan **Ultrasonic Testing (UT / NDT)** berbasis
 - **Spesimen 3D Interaktif**:
   - `Pipe Cylinder (Weld)`, `Pipe Cylinder (No Weld)`, `Elbow 90°`, `Elbow 45°`, `Pipe TEE`, dan `Flat Plate (Weld)`
   - Mendukung tampilan **Split 3D + 2D**, **3D Specimen**, atau **2D Cross-Section**, lengkap dengan slider **X-Ray** dan **Wireframe**
-- **Probe & Fisika Akustik Realistis**:
+- **Probe & Simulasi Fisika Akustik *(terus disempurnakan)***:
   - Probe `0°` (Longitudinal, `5920 m/s`), `45°`, `60°`, dan `70°` (Shear, `3251 m/s`) dengan wedge delay, beam spread, near-field Fresnel, serta atenuasi material
   - Kalibrasi 2-titik (`CAL ZERO` & `CAL VEL`), pembuatan kurva **DAC** manual, **Gate 1 / Gate 2**, **Peak Memory**, **Freeze**, **Cap Damping**, dan **Training Lab**
 

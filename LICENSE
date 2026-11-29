@@ -1,0 +1,125 @@
+UTX (UT STUDIO) — NON-COMMERCIAL ATTRIBUTION & SHARE-ALIKE LICENSE
+===================================================================
+
+SPDX custom identifier: LicenseRef-UTStudio-NC-SA
+License status: Source-available custom license; not OSI-approved Open Source.
+
+Copyright (c) 2026 dead14 (https://github.com/dead14/ut-ndt-studio)
+All Rights Reserved except as explicitly granted below.
+
+Required Notice: UTX (UT Studio) — Realistic 3D Ultrasonic NDT & EPOCH XT Workstation
+Required Notice: Copyright (c) 2026 dead14 (https://github.com/dead14/ut-ndt-studio)
+Required Notice: 100% Free for Non-Commercial Use Only. Commercial sale, paid bundling, closed-source redistribution, or removal of author attribution is strictly prohibited.
+
+------------------------------------------------------------------------
+BAGIAN I — KETENTUAN LISENSI (BAHASA INDONESIA)
+------------------------------------------------------------------------
+
+Perangkat lunak ini beserta kode sumber, geometri 3D, mesin fisika, desain
+antarmuka, dan dokumentasinya ("Perangkat Lunak") merupakan karya cipta asli
+milik **dead14** (`https://github.com/dead14/ut-ndt-studio`) yang dilindungi
+oleh **Undang-Undang Republik Indonesia Nomor 28 Tahun 2014 tentang Hak Cipta**
+(termasuk Pasal 9, Pasal 40 ayat (1) huruf s mengenai Program Komputer, dan
+ketentuan pidana Pasal 113) serta **Konvensi Bern Internasional**.
+
+Dengan mengunduh, menggunakan, menyalin, memodifikasi, atau membagikan
+Perangkat Lunak ini (baik dalam bentuk kode sumber maupun file executable
+`.exe` / binary), Anda menyetujui seluruh syarat berikut:
+
+1. HAK PENGGUNAAN GRATIS (NON-KOMERSIAL)
+   Anda diberikan izin gratis (bebas royalti) untuk mengunduh, menjalankan,
+   mempelajari kode sumber, memodifikasi, dan membagikan Perangkat Lunak ini
+   SEMATA-MATA untuk keperluan:
+   - Belajar mandiri & edukasi akademik non-komersial,
+   - Riset ilmiah terbuka, dan
+   - Latihan simulasi pribadi komunitas NDT (Non-Destructive Testing).
+
+2. WAJIB MENCANTUMKAN NAMA PEMBUAT & LARANGAN KLAIM KEPEMILIKAN (ANTI-PLAGIARISME)
+   - Anda WAJIB mempertahankan seluruh pemberitahuan hak cipta (`Copyright (c)
+     2026 dead14`), baris `Required Notice`, file `LICENSE` & `NOTICE`, link
+     repositori resmi (`https://github.com/dead14/ut-ndt-studio`), serta
+     identitas pembuat pada jendela *About*, antarmuka aplikasi, dan metadata
+     file executable.
+   - DILARANG KERAS menghapus nama `dead14`, mengganti nama/merek aplikasi
+     (*rebranding*) seolah-olah buatan sendiri, atau mengklaim kode/aplikasi
+     ini sebagai karya pribadi/instansi (termasuk untuk plagiarisme tugas
+     akhir/skripsi, portofolio palsu, maupun klaim produk pihak ketiga).
+
+3. LARANGAN MENUTUP KODE SUMBER (COPYLEFT / SHARE-ALIKE)
+   Setiap modifikasi, *fork*, atau karya turunan dari Perangkat Lunak ini yang
+   Anda bagikan kepada orang lain WAJIB:
+   - Dibagikan secara gratis di bawah lisensi yang sama persis dengan file
+     `LICENSE` ini,
+   - Menyertakan kode sumber lengkapnya secara terbuka (*open/source-available*)
+     tanpa dikunci menjadi perangkat lunak tertutup (*closed-source*), dan
+   - Mencantumkan keterangan jelas perubahan apa yang Anda buat di atas karya
+     asli milik `dead14`.
+
+4. LARANGAN KERAS KOMERSIALISASI TANPA IZIN TERTULIS
+   Tanpa izin tertulis resmi terlebih dahulu dari **dead14**, siapa pun
+   DILARANG KERAS:
+   - Memperjualbelikan aplikasi ini, kode sumbernya, atau hasil *compile*
+     (`.exe` / binary) di marketplace, situs web, atau secara langsung;
+   - Membundel aplikasi ini ke dalam paket pelatihan/kursus berbayar, seminar
+     komersial, perangkat keras komersial, atau layanan berlangganan;
+   - Menggunakan Perangkat Lunak ini untuk kegiatan operasional komersial
+     perusahaan yang memungut biaya dari klien.
+
+5. PENGHENTIAN OTOMATIS & PENEGAKAN HUKUM (DMCA / UU HAK CIPTA)
+   Apabila Anda melanggar salah satu ketentuan pada poin 1 s/d 4 di atas, hak
+   Anda berdasarkan lisensi ini **batal dan berakhir secara otomatis seketika**
+   tanpa perlu pemberitahuan terlebih dahulu. Pemegang hak cipta (`dead14`)
+   berhak mengajukan penghapusan paksa (**DMCA Takedown** di GitHub, platform
+   hosting, video, maupun marketplace) serta menempuh jalur hukum Hak Cipta.
+
+6. PENAFIAN GARANSI (DISCLAIMER)
+   Perangkat Lunak ini disediakan "SEBAGAIMANA ADANYA" (*AS IS*) tanpa jaminan
+   apa pun, semata-mata sebagai alat bantu belajar simulasi dan BUKAN acuan
+   pengujian atau sertifikasi inspeksi keselamatan lapangan resmi.
+
+------------------------------------------------------------------------
+PART II — LICENSE TERMS (ENGLISH — INTERNATIONAL ENFORCEMENT)
+------------------------------------------------------------------------
+
+This software, including its source code, 3D calibration block geometries,
+ultrasonic physics engine, instrument UI, and documentation (the "Software"),
+is the original copyrighted work of **dead14**
+(`https://github.com/dead14/ut-ndt-studio`), protected under International
+Copyright Treaties (Berne Convention, WIPO Copyright Treaty) and Law No. 28
+of 2014 on Copyright of the Republic of Indonesia.
+
+Permission is hereby granted, free of charge, to use, study, modify, and
+redistribute the Software strictly subject to ALL of the following conditions:
+
+1. NON-COMMERCIAL USE ONLY
+   You may use and distribute the Software solely for personal learning,
+   non-commercial academic education, and free community research. Selling,
+   licensing, renting, monetizing, bundling with paid courses/training/hardware,
+   or using the Software in commercial fee-generating operations is STRICTLY
+   PROHIBITED without prior written permission from **dead14**.
+
+2. MANDATORY ATTRIBUTION & ANTI-REBRANDING
+   You must retain all copyright headers, `Required Notice:` statements, this
+   `LICENSE` file, the `NOTICE` file, in-application author attribution
+   (`@dead14` and `https://github.com/dead14/ut-ndt-studio`), and binary
+   version metadata intact in all copies and derivatives. Removing author
+   credits, rebranding, or misrepresenting authorship of this Software (in
+   whole or in part) is strictly prohibited.
+
+3. SHARE-ALIKE / NO CLOSED-SOURCE DERIVATIVES
+   If you distribute any modified version or derivative work of the Software
+   (including compiled binaries), you MUST make the complete corresponding
+   source code publicly and freely available under this exact same License, and
+   prominently state that you modified the original Software by `dead14`.
+   Closed-source or proprietary redistribution is strictly prohibited.
+
+4. AUTOMATIC TERMINATION & DMCA ENFORCEMENT
+   Any breach of Sections 1, 2, or 3 immediately and automatically terminates
+   all rights granted under this License. Unauthorized distribution, sale, or
+   plagiarism constitutes willful copyright infringement subject to immediate
+   DMCA Takedown notices and legal remedies.
+
+5. NO WARRANTY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, AND IS INTENDED SOLELY FOR EDUCATIONAL SIMULATION, NOT CERTIFIED
+   FIELD NDT INSPECTION.

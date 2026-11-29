@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: LicenseRef-UTStudio-NC-SA
+// Copyright (c) 2026 dead14 (https://github.com/dead14/ut-ndt-studio)
+// Required Notice: 100% Free Non-Commercial Software by @dead14. Selling, rebranding,
+// closed-source redistribution, or removing attribution is strictly prohibited. See LICENSE.
+
 use crate::model::*;
 use std::f32::consts::{PI, TAU};
 
@@ -151,8 +156,7 @@ fn specimen_gain_and_coupling_factor(state: &SimState) -> f32 {
     if couplant_fac <= 1e-5 {
         return 0.0; // Dry / Air Gap = zero acoustic transmission into specimen!
     }
-    let rough_loss =
-        (-0.028 * state.surface_roughness_ra_um * (state.frequency_mhz / 4.0)).exp();
+    let rough_loss = (-0.028 * state.surface_roughness_ra_um * (state.frequency_mhz / 4.0)).exp();
     let volt_boost = (state.pulser_voltage_v / 200.0).sqrt().clamp(0.5, 1.55);
     let damp_sens = match state.damping_ohm {
         0..=55 => 0.78,
@@ -163,7 +167,46 @@ fn specimen_gain_and_coupling_factor(state: &SimState) -> f32 {
     let (filter_sig, _) = state.filter_band.response_at(state.frequency_mhz);
     // Calibrated reference: 38 dB produces ~80% FSH on 1/4T SDH / ~95% on V1 R100
     let db_lin = 10.0_f32.powf((state.gain_db - 36.0) / 20.0);
-    db_lin * volt_boost * damp_sens * filter_sig * couplant_fac * rough_loss
+    let lift_loss = (-2.8 * state.advanced.probe_lift_mm.max(0.0)).exp();
+    let tilt_loss = state
+        .advanced
+        .probe_tilt_deg
+        .to_radians()
+        .cos()
+        .abs()
+        .powf(1.6);
+    let skew_loss = state
+        .advanced
+        .probe_skew_deg
+        .to_radians()
+        .cos()
+        .abs()
+        .powf(0.7);
+    let bubble_phase = (state.tx_x_mm * 0.37 + state.scan_pos_mm * 0.11)
+        .sin()
+        .abs();
+    let bubble_loss = 1.0 - state.advanced.couplant_bubbles.clamp(0.0, 0.8) * bubble_phase;
+    let uniformity = state.advanced.couplant_uniformity.clamp(0.05, 1.0);
+    let pulse_spacing = state.advanced.scan_speed_mm_s.max(0.0) / state.prf_hz.max(1) as f32;
+    let sampling_loss = (1.0 - (pulse_spacing - 0.6).max(0.0) * 0.12).clamp(0.18, 1.0);
+    let immersion_loss = if state.advanced.immersion_enabled {
+        0.88
+    } else {
+        1.0
+    };
+    db_lin
+        * volt_boost
+        * damp_sens
+        * filter_sig
+        * couplant_fac
+        * rough_loss
+        * lift_loss
+        * tilt_loss
+        * skew_loss
+        * bubble_loss
+        * uniformity
+        * sampling_loss
+        * immersion_loss
 }
 
 /// Instrument-only receiver gain (for internal wedge / delay-line echoes that do NOT cross the couplant!)
@@ -190,7 +233,8 @@ fn physical_distance_atten(state: &SimState, true_path_mm: f32, spread_exp: f32)
     };
     // Attenuation scales ~ f^1.35 (absorption + Rayleigh/stochastic grain scattering)
     let freq_scale = (state.frequency_mhz / 4.0).powf(1.35).clamp(0.18, 4.5);
-    let alpha = mat.atten_db_per_mm_4mhz() * freq_scale;
+    let texture_scatter = 1.0 + state.advanced.anisotropy_pct.abs() * 0.018;
+    let alpha = mat.atten_db_per_mm_4mhz() * freq_scale * texture_scatter;
     let mat_atten = 10.0_f32.powf(-alpha * 2.0 * s / 20.0);
     (geom * mat_atten).clamp(0.002, 1.45)
 }
@@ -217,7 +261,10 @@ fn make_material_echo(
     };
     // Optional paint/epoxy coating round-trip delay (V_epoxy = 2450 m/s):
     // Note: B1 crosses coating 1 round-trip; B2 ALSO crosses coating only 1 round-trip when reverberating inside steel!
-    let coat_us = if crosses_coating_once && state.is_compression_probe() && state.coating_thickness_mm > 0.02 {
+    let coat_us = if crosses_coating_once
+        && state.is_compression_probe()
+        && state.coating_thickness_mm > 0.02
+    {
         (2000.0 * state.coating_thickness_mm) / 2450.0
     } else {
         0.0
@@ -288,6 +335,115 @@ fn add_internal_shoe_echoes(state: &SimState, echoes: &mut Vec<EchoHit>) {
     }
 }
 
+fn add_advanced_material_echoes(
+    state: &SimState,
+    active_defects: &[&Defect],
+    echoes: &mut Vec<EchoHit>,
+    coupling: f32,
+    scan_pos_mm: f32,
+) {
+    if coupling <= 0.0 {
+        return;
+    }
+
+    if state.advanced.immersion_enabled {
+        let t_us = 2000.0 * state.advanced.water_path_mm.max(0.1) / 1480.0;
+        echoes.push(EchoHit {
+            arrival_time_us: t_us,
+            sound_path_mm: state.time_us_to_display_mm(t_us),
+            amp_pct: (42.0 * coupling).clamp(0.0, 110.0),
+            depth_mm: 0.0,
+            surface_dist_mm: 0.0,
+            hit_point: [state.tx_x_mm, 0.0],
+            label: "Water / Entry Surface",
+            polarity: -1.0,
+        });
+    }
+
+    if state.advanced.cladding_enabled {
+        let d = state
+            .advanced
+            .cladding_thickness_mm
+            .clamp(0.2, state.wall_thickness_mm.max(1.0) * 0.7);
+        echoes.push(make_material_echo(
+            state,
+            d,
+            34.0 * coupling * physical_distance_atten(state, d, 0.35),
+            [state.tx_x_mm, d],
+            "Cladding Interface",
+            -1.0,
+            true,
+        ));
+    }
+
+    if state.advanced.surface_wave && !state.is_compression_probe() {
+        let surface_path = (state.tx_x_mm.abs() + 18.0).clamp(8.0, 90.0);
+        echoes.push(make_material_echo(
+            state,
+            surface_path,
+            26.0 * coupling * physical_distance_atten(state, surface_path, 0.45),
+            [0.0, 0.2],
+            "Creeping / Surface Wave",
+            1.0,
+            false,
+        ));
+    }
+
+    if state.advanced.crack_tip_diffraction {
+        for defect in active_defects.iter().copied() {
+            let circ_weight = defect.circumferential_weight(
+                scan_pos_mm,
+                state.pipe_circumference_mm(),
+                state.crystal_dia_mm * 0.8,
+            );
+            if matches!(
+                defect.kind,
+                DefectKind::PlanarLof
+                    | DefectKind::RootCrack
+                    | DefectKind::ToeCrack
+                    | DefectKind::RootIncompletePen
+            ) {
+                if let Some((top, bottom)) = defect.vertical_tips() {
+                    for (tip, label, polarity) in [
+                        (top, "Upper Tip Diffraction", 1.0),
+                        (bottom, "Lower Tip Diffraction", -1.0),
+                    ] {
+                        let path = ((tip[0] - state.tx_x_mm).powi(2) + tip[1].powi(2)).sqrt();
+                        let amp = 19.0
+                            * defect.reflectivity
+                            * circ_weight
+                            * coupling
+                            * physical_distance_atten(state, path, 0.92);
+                        if amp > 0.8 {
+                            echoes.push(make_material_echo(
+                                state, path, amp, tip, label, polarity, false,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if state.advanced.mode_conversion {
+        let converted: Vec<EchoHit> = echoes
+            .iter()
+            .filter(|e| e.sound_path_mm > 4.0 && e.amp_pct > 8.0)
+            .take(5)
+            .map(|e| {
+                let mut c = e.clone();
+                c.arrival_time_us *= 1.18;
+                c.sound_path_mm = state.time_us_to_display_mm(c.arrival_time_us);
+                c.amp_pct *= 0.18;
+                c.polarity *= -1.0;
+                c.label = "Mode Converted L-T";
+                c
+            })
+            .collect();
+        echoes.extend(converted);
+    }
+}
+
 pub fn simulate_at(state: &SimState, scan_pos_mm: f32, include_rays: bool) -> SimFrame {
     if !state.powered_on {
         return SimFrame {
@@ -324,7 +480,11 @@ pub fn simulate_at(state: &SimState, scan_pos_mm: f32, include_rays: bool) -> Si
 
 fn simulate_cal_block(state: &SimState, include_rays: bool) -> SimFrame {
     let true_ang = state.true_beam_angle_deg();
-    let dir_sign = if state.probe_dir_right { 1.0_f32 } else { -1.0_f32 };
+    let dir_sign = if state.probe_dir_right {
+        1.0_f32
+    } else {
+        -1.0_f32
+    };
     let gf = specimen_gain_and_coupling_factor(state);
     let half_spread = state.beam_half_angle_deg();
     let mut rays = Vec::new();
@@ -406,7 +566,9 @@ fn simulate_cal_block(state: &SimState, include_rays: bool) -> SimFrame {
                         echoes.push(make_material_echo(
                             state,
                             top_crown,
-                            84.0 * slope_cos.powi(2) * physical_distance_atten(state, top_crown, 0.55) * gf,
+                            84.0 * slope_cos.powi(2)
+                                * physical_distance_atten(state, top_crown, 0.55)
+                                * gf,
                             [state.tx_x_mm, top_crown],
                             "Ø50 Crown",
                             1.0,
@@ -414,8 +576,7 @@ fn simulate_cal_block(state: &SimState, include_rays: bool) -> SimFrame {
                         ));
                         if state.v1_perspex_insert {
                             let perspex_d = 2.0 * chord_half;
-                            let eq_steel =
-                                perspex_d * (TRUE_VEL_STEEL_L_MS / TRUE_VEL_PERSPEX_MS);
+                            let eq_steel = perspex_d * (TRUE_VEL_STEEL_L_MS / TRUE_VEL_PERSPEX_MS);
                             echoes.push(make_material_echo(
                                 state,
                                 top_crown + eq_steel,
@@ -433,7 +594,8 @@ fn simulate_cal_block(state: &SimState, include_rays: bool) -> SimFrame {
                 {
                     // TRUE V1 85 / 91 / 100 mm Resolution Test right around x_b = 200 mm!
                     let span = 2.0 * beam_r;
-                    let ov100 = ((x_b + beam_r).min(200.0) - (x_b - beam_r).max(0.0)).max(0.0) / span;
+                    let ov100 =
+                        ((x_b + beam_r).min(200.0) - (x_b - beam_r).max(0.0)).max(0.0) / span;
                     let ov85 = ((x_b + beam_r).min(204.0) - (x_b - beam_r).max(198.0)).max(0.0)
                         / span.min(10.0);
                     let ov91 =
@@ -768,8 +930,16 @@ fn simulate_cal_block(state: &SimState, include_rays: bool) -> SimFrame {
                 let vx = dir_sign * rad.sin();
                 let vy = rad.cos();
 
-                let r_pri = if state.probe_dir_right { 50.0_f32 } else { 25.0_f32 };
-                let r_opp = if state.probe_dir_right { 25.0_f32 } else { 50.0_f32 };
+                let r_pri = if state.probe_dir_right {
+                    50.0_f32
+                } else {
+                    25.0_f32
+                };
+                let r_opp = if state.probe_dir_right {
+                    25.0_f32
+                } else {
+                    50.0_f32
+                };
 
                 if let Some((t_arc, hit_arc)) =
                     ray_circle_hit([x0, 0.0], [vx, vy], [0.0, 0.0], r_pri)
@@ -832,8 +1002,7 @@ fn simulate_cal_block(state: &SimState, include_rays: bool) -> SimFrame {
                 // SDH Hole at (-2.5, 20.0) — hit when aiming LEFT from top scale [35°..65°]!
                 let hole = [-2.5_f32, 20.0_f32];
                 let hole_r = if state.v2_hole_5mm { 2.5 } else { 0.75 };
-                let (d_h, proj) =
-                    point_to_seg_dist(hole, [x0, 0.0], [x0 + vx * 85.0, vy * 85.0]);
+                let (d_h, proj) = point_to_seg_dist(hole, [x0, 0.0], [x0 + vx * 85.0, vy * 85.0]);
                 if d_h < hole_r + 4.0 && (hole[0] - x0) * dir_sign > 2.0 {
                     let s_hole =
                         (((proj[0] - x0).powi(2) + proj[1].powi(2)).sqrt() - hole_r).max(5.0);
@@ -1103,11 +1272,8 @@ fn simulate_cal_block(state: &SimState, include_rays: bool) -> SimFrame {
                     let overlap = (-0.5 * (dx / (beam_r * 0.65)).powi(2)).exp();
                     // DGS FBH law: proportional to area (dia^2) and 1/S^2
                     let area_fac = (fbh_dia / 5.0).powi(2).clamp(0.18, 1.1);
-                    let amp_fbh = 92.0
-                        * area_fac
-                        * overlap
-                        * physical_distance_atten(state, fbh_d, 1.0)
-                        * gf;
+                    let amp_fbh =
+                        92.0 * area_fac * overlap * physical_distance_atten(state, fbh_d, 1.0) * gf;
                     if amp_fbh > 1.2 {
                         echoes.push(make_material_echo(
                             state,
@@ -1179,7 +1345,11 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
     let wt = state.wall_thickness_mm.max(2.5);
     let circ = state.pipe_circumference_mm();
     let true_ang = state.true_beam_angle_deg();
-    let dir_sign = if state.probe_dir_right { 1.0_f32 } else { -1.0_f32 };
+    let dir_sign = if state.probe_dir_right {
+        1.0_f32
+    } else {
+        -1.0_f32
+    };
     let half_spread = state.beam_half_angle_deg();
     let gf = specimen_gain_and_coupling_factor(state);
     let max_skips = state.num_skips.clamp(1, 4) as usize;
@@ -1189,10 +1359,11 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
     let mut echoes = Vec::new();
     add_internal_shoe_echoes(state, &mut echoes);
 
+    let circ_footprint = (state.crystal_dia_mm * 0.85).max(4.0);
     let active_defects: Vec<&Defect> = state
         .defects
         .iter()
-        .filter(|d| d.covers_circ(scan_pos_mm, circ))
+        .filter(|d| d.circumferential_weight(scan_pos_mm, circ, circ_footprint) > 0.001)
         .collect();
 
     if state.is_compression_probe() {
@@ -1202,7 +1373,9 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
             Specimen3D::Elbow45 => 1.0 - 0.05 * (scan_pos_mm / circ * TAU).cos(),
             _ => 1.0,
         };
-        let mut local_wt = wt * elbow_wt_mod;
+        let age_loss = state.advanced.corrosion_years.max(0.0)
+            * state.advanced.corrosion_rate_mm_year.max(0.0);
+        let mut local_wt = (wt * elbow_wt_mod - age_loss).max(2.0);
         if state.root_corrosion && x0.abs() < 18.0 {
             local_wt -= (wt * 0.22) * (1.0 - (x0.abs() / 18.0));
         }
@@ -1212,6 +1385,7 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
         let beam_r = (state.crystal_dia_mm * 0.5).max(3.0);
 
         for def in &active_defects {
+            let circ_weight = def.circumferential_weight(scan_pos_mm, circ, circ_footprint);
             for &(a, b) in &def.segments {
                 let min_x = a[0].min(b[0]) - beam_r * 0.75;
                 let max_x = a[0].max(b[0]) + beam_r * 0.75;
@@ -1231,6 +1405,7 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
                                     state,
                                     pit_d,
                                     48.0 * def.reflectivity
+                                        * circ_weight
                                         * physical_distance_atten(state, pit_d, 0.85)
                                         * gf,
                                     [x0, pit_d],
@@ -1249,6 +1424,7 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
                                     fbh_d,
                                     88.0 * area_fac
                                         * def.reflectivity
+                                        * circ_weight
                                         * physical_distance_atten(state, fbh_d, 1.0)
                                         * gf,
                                     [x0, fbh_d],
@@ -1265,6 +1441,7 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
                             if gf > 0.0 {
                                 let amp = 92.0
                                     * def.reflectivity
+                                    * circ_weight
                                     * physical_distance_atten(state, depth, 0.48)
                                     * gf;
                                 for k in 1..=4 {
@@ -1285,6 +1462,7 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
                             if gf > 0.0 {
                                 let amp = 68.0
                                     * def.reflectivity
+                                    * circ_weight
                                     * physical_distance_atten(state, depth, 0.75)
                                     * gf;
                                 echoes.push(make_material_echo(
@@ -1392,6 +1570,7 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
 
                 let seg_vec = [next[0] - cur[0], next[1] - cur[1]];
                 for def in &active_defects {
+                    let circ_weight = def.circumferential_weight(scan_pos_mm, circ, circ_footprint);
                     if matches!(def.kind, DefectKind::SideDrilledHole) {
                         let c = def.center_xy();
                         let (d, proj) = point_to_seg_dist(c, cur, next);
@@ -1403,6 +1582,7 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
                             let size_fac = (def.size_mm / 2.4).sqrt();
                             let amp = 90.0
                                 * size_fac
+                                * circ_weight
                                 * beam_weight
                                 * (-0.8 * d * d).exp()
                                 * physical_distance_atten(state, sp, 0.75)
@@ -1424,8 +1604,37 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
 
                     for &(da, db) in &def.segments {
                         let dvec = [db[0] - da[0], db[1] - da[1]];
-                        if let Some((t, _u)) = seg_intersect(cur, seg_vec, da, dvec) {
-                            let hit = [cur[0] + t * seg_vec[0], cur[1] + t * seg_vec[1]];
+                        let interaction = if let Some((t, _u)) =
+                            seg_intersect(cur, seg_vec, da, dvec)
+                        {
+                            Some((
+                                t,
+                                [cur[0] + t * seg_vec[0], cur[1] + t * seg_vec[1]],
+                                1.0_f32,
+                            ))
+                        } else {
+                            let center = [0.5 * (da[0] + db[0]), 0.5 * (da[1] + db[1])];
+                            let (miss, projected) = point_to_seg_dist(center, cur, next);
+                            let beam_radius = (state.crystal_dia_mm * 0.10
+                                + leg_s * half_spread.to_radians().tan() * 0.20)
+                                .max(0.8);
+                            if miss <= beam_radius * 2.2 {
+                                let denom = seg_vec[0] * seg_vec[0] + seg_vec[1] * seg_vec[1];
+                                let t = if denom > 0.001 {
+                                    (((projected[0] - cur[0]) * seg_vec[0]
+                                        + (projected[1] - cur[1]) * seg_vec[1])
+                                        / denom)
+                                        .clamp(0.0, 1.0)
+                                } else {
+                                    0.0
+                                };
+                                let response = 0.45 * (-1.6 * (miss / beam_radius).powi(2)).exp();
+                                Some((t, center, response))
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some((t, hit, axial_response)) = interaction {
                             let sp = s_acc + t * leg_s;
                             let dlen = (dvec[0] * dvec[0] + dvec[1] * dvec[1]).sqrt().max(0.1);
                             let nx = -dvec[1] / dlen;
@@ -1448,9 +1657,9 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
                             let mut path_true = sp;
                             let mut mode_mult = 1.0_f32;
                             if state.probe_mode == ProbeMode::TandemPitchCatch {
-                                let rx_dist =
-                                    ((hit[0] - state.rx_x_mm).abs() - (wt - hit[1]) * rad.tan())
-                                        .abs();
+                                let rx_dist = ((hit[0] - state.rx_x_mm).abs()
+                                    - (wt - hit[1]) * rad.tan())
+                                .abs();
                                 mode_mult = (-0.012 * rx_dist * rx_dist).exp();
                                 let leg_rx = ((state.rx_x_mm - hit[0]).powi(2)
                                     + (2.0 * wt - hit[1]).powi(2))
@@ -1462,8 +1671,10 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
                             let amp = 96.0
                                 * corner_boost
                                 * def.reflectivity
+                                * circ_weight
                                 * ang_fac
                                 * beam_weight
+                                * axial_response
                                 * physical_distance_atten(state, path_true, exp_spread)
                                 * mode_mult
                                 * gf;
@@ -1537,6 +1748,7 @@ fn simulate_weld_or_pipe(state: &SimState, scan_pos_mm: f32, include_rays: bool)
         }
     }
 
+    add_advanced_material_echoes(state, &active_defects, &mut echoes, gf, scan_pos_mm);
     build_realistic_ut_frame(state, rays, echoes, false)
 }
 
@@ -1551,10 +1763,11 @@ fn simulate_tofd(state: &SimState, scan_pos_mm: f32, include_rays: bool) -> SimF
 
     let mut rays = Vec::new();
     let mut echoes = Vec::new();
+    let circ_footprint = (state.crystal_dia_mm * 1.2).max(6.0);
     let active_defects: Vec<&Defect> = state
         .defects
         .iter()
-        .filter(|d| d.covers_circ(scan_pos_mm, circ))
+        .filter(|d| d.circumferential_weight(scan_pos_mm, circ, circ_footprint) > 0.001)
         .collect();
 
     let make_tofd_echo =
@@ -1631,6 +1844,7 @@ fn simulate_tofd(state: &SimState, scan_pos_mm: f32, include_rays: bool) -> SimF
         ));
 
         for def in &active_defects {
+            let circ_weight = def.circumferential_weight(scan_pos_mm, circ, circ_footprint);
             if let Some((top, bot)) = def.vertical_tips() {
                 let p_top = ((top[0] - x_tx).powi(2) + top[1].powi(2)).sqrt()
                     + ((x_rx - top[0]).powi(2) + top[1].powi(2)).sqrt();
@@ -1655,7 +1869,7 @@ fn simulate_tofd(state: &SimState, scan_pos_mm: f32, include_rays: bool) -> SimF
                 echoes.push(make_tofd_echo(
                     p_top,
                     mat.v_long_ms(),
-                    46.0 * def.reflectivity * gf,
+                    46.0 * def.reflectivity * circ_weight * gf,
                     top,
                     "Upper Tip",
                     -1.0,
@@ -1666,7 +1880,7 @@ fn simulate_tofd(state: &SimState, scan_pos_mm: f32, include_rays: bool) -> SimF
                     echoes.push(make_tofd_echo(
                         p_bot,
                         mat.v_long_ms(),
-                        42.0 * def.reflectivity * gf,
+                        42.0 * def.reflectivity * circ_weight * gf,
                         bot,
                         "Lower Tip",
                         1.0,
@@ -1764,10 +1978,7 @@ fn build_realistic_ut_frame(
 
     // Effective display window (supports EPOCH XT `ZOOM` on Gate 1!)
     let (delay_mm, range_mm) = if state.zoom_gate1 && state.amp_gate.enabled {
-        (
-            state.amp_gate.start_mm,
-            state.amp_gate.width_mm.max(5.0),
-        )
+        (state.amp_gate.start_mm, state.amp_gate.width_mm.max(5.0))
     } else {
         (state.x_shift_mm, state.range_mm.max(5.0))
     };
@@ -1813,12 +2024,12 @@ fn build_realistic_ut_frame(
 
     // Main Bang (Initial Pulse at t = 0 µs): Dual-element acoustic barrier suppresses Main Bang;
     // Dry/uncoupled single-crystal probe rings ~35% longer at t = 0!
-    let main_bang_amp = if state.wedge_shoe.is_dual_tr() || state.probe_mode == ProbeMode::DualElement
-    {
-        7.5
-    } else {
-        112.0
-    };
+    let main_bang_amp =
+        if state.wedge_shoe.is_dual_tr() || state.probe_mode == ProbeMode::DualElement {
+            7.5
+        } else {
+            112.0
+        };
     let mb_decay = if state.couplant == CouplantType::NoneAir {
         tau_decay_us * 2.4
     } else {
@@ -1884,8 +2095,12 @@ fn build_realistic_ut_frame(
                 let dt = t_us - e.arrival_time_us + tau_rise_us * 0.85;
                 if dt > 0.0 && dt < tau_decay_us * 7.2 {
                     let rise = (dt / tau_rise_us).min(1.0);
-                    let env = rise * rise * (-(dt - tau_rise_us * 0.7).max(0.0) / tau_decay_us).exp() * 1.16;
-                    let carrier = (TAU * freq_mhz * (t_us - e.arrival_time_us) + phase_jitter).cos();
+                    let env = rise
+                        * rise
+                        * (-(dt - tau_rise_us * 0.7).max(0.0) / tau_decay_us).exp()
+                        * 1.16;
+                    let carrier =
+                        (TAU * freq_mhz * (t_us - e.arrival_time_us) + phase_jitter).cos();
                     rf_val += e.amp_pct * hand_shimmer * e.polarity * env * carrier;
                 }
             }
@@ -1900,7 +2115,7 @@ fn build_realistic_ut_frame(
             }
             let n_seed = prf_tick
                 .wrapping_mul(747796405)
-                .wrapping_add((i * sub_steps + sub) as u32 * 2891336453);
+                .wrapping_add(((i * sub_steps + sub) as u32).wrapping_mul(2891336453));
             rf_val += elec_noise_amp * fast_hash_signed(n_seed);
 
             // 4. Optional Time-Corrected Gain (TCG): boosts echoes vs distance so DAC reference curve is flat at 80% FSH!
@@ -1936,15 +2151,7 @@ fn build_realistic_ut_frame(
     }
 
     evaluate_gates_and_pack(
-        state,
-        waveform,
-        is_rf,
-        rays,
-        echoes,
-        delay_mm,
-        range_mm,
-        t_start_us,
-        dt_span_us,
+        state, waveform, is_rf, rays, echoes, delay_mm, range_mm, t_start_us, dt_span_us,
     )
 }
 
@@ -2008,7 +2215,11 @@ fn evaluate_gates_and_pack(
                     && e.sound_path_mm <= state.amp_gate.start_mm + state.amp_gate.width_mm + 1.0
                     && (e.sound_path_mm - g1_path).abs() < snap_tol
             })
-            .max_by(|a, b| a.amp_pct.partial_cmp(&b.amp_pct).unwrap_or(std::cmp::Ordering::Equal))
+            .max_by(|a, b| {
+                a.amp_pct
+                    .partial_cmp(&b.amp_pct)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
         {
             g1_time = best.arrival_time_us;
             g1_path = best.sound_path_mm;
@@ -2023,7 +2234,11 @@ fn evaluate_gates_and_pack(
                         <= state.transit_gate.start_mm + state.transit_gate.width_mm + 1.0
                     && (e.sound_path_mm - g2_path).abs() < snap_tol
             })
-            .max_by(|a, b| a.amp_pct.partial_cmp(&b.amp_pct).unwrap_or(std::cmp::Ordering::Equal))
+            .max_by(|a, b| {
+                a.amp_pct
+                    .partial_cmp(&b.amp_pct)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
         {
             g2_time = best.arrival_time_us;
             g2_path = best.sound_path_mm;
@@ -2058,17 +2273,21 @@ fn evaluate_gates_and_pack(
         (None, None)
     };
 
-    let echo_to_echo_mm = if state.echo_to_echo && g1_peak > 1.0 && g2_peak > 1.0 && g2_time > g1_time
-    {
-        Some((g2_time - g1_time) * (state.active_velocity_ms() / 2000.0))
-    } else {
-        None
-    };
+    let echo_to_echo_mm =
+        if state.echo_to_echo && g1_peak > 1.0 && g2_peak > 1.0 && g2_time > g1_time {
+            Some((g2_time - g1_time) * (state.active_velocity_ms() / 2000.0))
+        } else {
+            None
+        };
 
     let max_echo = echoes
         .iter()
         .filter(|e| e.sound_path_mm > 1.5)
-        .max_by(|a, b| a.amp_pct.partial_cmp(&b.amp_pct).unwrap_or(std::cmp::Ordering::Equal))
+        .max_by(|a, b| {
+            a.amp_pct
+                .partial_cmp(&b.amp_pct)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
         .cloned();
 
     SimFrame {
@@ -2197,5 +2416,37 @@ pub fn map_amplitude_color(amp_pct: f32, scheme: ColorMapScheme) -> eframe::egui
                 Color32::from_rgb(255, 225, 35)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn defect_echo_amplitude(state: &SimState, scan_mm: f32) -> f32 {
+        simulate_at(state, scan_mm, false)
+            .echoes
+            .iter()
+            .filter(|echo| echo.label == DefectKind::PlanarLof.label())
+            .map(|echo| echo.amp_pct)
+            .fold(0.0_f32, f32::max)
+    }
+
+    #[test]
+    fn conventional_ut_defect_echo_fades_during_scan() {
+        let mut state = SimState::default();
+        state.setup_training_stage(6);
+        let inside = defect_echo_amplitude(&state, 70.0);
+        let transition = defect_echo_amplitude(&state, 83.0);
+        let outside = defect_echo_amplitude(&state, 100.0);
+
+        assert!(
+            inside > transition,
+            "inside={inside}, transition={transition}"
+        );
+        assert!(
+            transition > outside,
+            "transition={transition}, outside={outside}"
+        );
     }
 }

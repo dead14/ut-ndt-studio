@@ -1,19 +1,26 @@
-# UT Studio — Realistic 3D Ultrasonic NDT & EPOCH XT Workstation *(v2.0 Beta — 100% Free & Open Source)*
+<p align="center">
+  <img src="docs/logo.png" alt="UTX Logo" width="96" />
+</p>
+
+<h1 align="center">UTX — 3D Ultrasonic NDT & EPOCH XT Workstation</h1>
+
+<p align="center">
+  <b>v2.1 Stable — Gratis untuk Penggunaan Non-Komersial</b>
+</p>
 
 > [!NOTE]
-> **Status Proyek: v2.0 BETA (100% Gratis / Free & Open Source)**
+> **Status Proyek: v2.1 STABLE — Source-Available, Non-Commercial**
 >
-> Versi **v2.0 Beta** ini merupakan perombakan total (*major physics & UI overhaul*) untuk mendekati perilaku fisik alat **Olympus / Panametrics-NDT EPOCH XT** asli dan standar blok kalibrasi **ISO 2400 (V1)**, **ISO 7963 (V2)**, **ASME Section V**, serta **ASME B36.10M**.
-> - Walaupun akurasi geometri 3D dan fisika UT sudah jauh ditingkatkan, aplikasi ini masih berstatus **Beta** untuk media belajar/latihan simulasi (bukan acuan sertifikasi pengujian lapangan resmi) dan **akan terus di-update secara berkala serta tetap 100% GRATIS**.
+> **UTX** dirancang untuk mendekati perilaku fisik alat **Olympus / Panametrics-NDT EPOCH XT** asli serta standar blok kalibrasi **ISO 2400 (V1)**, **ISO 7963 (V2)**, **ASME Section V**, dan **ASME B36.10M**.
+> - Rilis stabil ini ditujukan untuk media belajar dan latihan simulasi. UTX bukan alat inspeksi tersertifikasi dan bukan pengganti prosedur, personel, maupun perangkat NDT lapangan yang berkualifikasi.
+> - Kode sumber tersedia untuk dipelajari dan dimodifikasi berdasarkan lisensi kustom `LicenseRef-UTStudio-NC-SA`. Karena penggunaan komersial dibatasi, proyek ini tidak menyebut dirinya Open Source menurut definisi OSI.
 > - Masukan & koreksi teknis dari rekan-rekan NDT/UT Level I–III sangat diterima di tab **[Issues](https://github.com/dead14/ut-ndt-studio/issues)**!
 
-Aplikasi desktop simulasi **Ultrasonic Testing (UT / NDT)** berbasis **Rust** dan **egui (`eframe`)** dengan antarmuka **Modern Dark Studio**, tampilan interaktif **3D + 2D**, serta replika panel depan **Olympus EPOCH XT**.
-
-![UT Studio v2.0 Screenshot](docs/screenshot.png)
+![UTX Workstation Screenshot](docs/screenshot.png)
 
 ---
 
-## Pembaruan Utama di v2.0 Beta
+## Fitur Utama UTX
 
 1. **Replika Autentik Olympus EPOCH XT**:
    - Layar VGA dengan *dotted graticule* `10 × 5` divisi, gelombang A-Scan hijau bergetar *real-time* **60 FPS** sesuai **PRF (`10–1000 Hz`)**, *carrier* RF multi-siklus *6× supersampled*, serta *grass* (derau butir material) dinamis.
@@ -35,14 +42,38 @@ Aplikasi desktop simulasi **Ultrasonic Testing (UT / NDT)** berbasis **Rust** da
    - **ASME B36.10M Pipe Schedules**: `NPS 2"` s/d `NPS 24"` dengan `SCH 10`, `SCH 40/STD`, `SCH 80/XS`, `SCH 120`, `SCH 160`, `XXS`, atau ketebalan kustom.
    - **Pembuat Cacat Buatan (*Artificial Defects*)**: Sidewall LOF, Root Crack, Incomplete Penetration, Porosity, Slag, Lamination, SDH, FBH, Pitting Corrosion, dan General Wall Loss.
 
+6. **PAUT Encoded Workstation bergaya OmniScan X3**:
+   - Tampilan tersinkron **A-scan, B-scan, C-scan, dan S-scan**, pilihan layout analisis, focal-law sectorial/linear/compound, active aperture, sudut terpilih, fokus elektronik, Gate A/I, palette amplitudo, serta pembacaan A%, depth, sound path, dan surface distance.
+   - Akuisisi encoder benar-benar mengisi C-scan mengikuti posisi dan kecepatan scanner, lengkap dengan pause, clear/replay, peringatan pulse spacing, Auto 80%, serta mode **FMC/TFM** dengan pilihan wave set.
+   - Lab 7 menyediakan alur kerja setup focal law -> calibration -> encoded acquisition -> analysis. Antarmuka ini adalah simulasi edukasi, bukan salinan firmware atau pengganti alat inspeksi tersertifikasi.
+7. **20 Model Simulasi Lanjutan & UI Modern**:
+   - Skew/tilt/lift-off probe, volume beam 3D, couplant tidak merata dan gelembung, scan speed vs PRF, mode conversion, crack-tip diffraction, creeping wave, anisotropi weld, cladding/layer, cacat bercabang, pertumbuhan korosi, immersion water path, temperatur, tandem pitch-catch, PAUT/focusing/TFM, encoded C-scan, dan eksperimen Probability of Detection (POD).
+   - Tema **Dark/Light**, panel pengaturan yang dikelompokkan, status akuisisi langsung, dan layout yang lebih mudah dibaca.
+8. **Workflow Kalibrasi Konvensional**:
+   - Aplikasi dimulai langsung pada material inspeksi, tetapi hasil diberi peringatan **CAL REQUIRED** sampai kombinasi probe, wedge, material, mode, sudut, water path, dan temperatur aktif telah dikalibrasi.
+   - Mendukung kalibrasi manual dua titik serta shortcut **Auto Probe**, **Auto DAC**, dan **Auto All** untuk probe 0°, dual-element, 45°/60°/70°, dan konfigurasi sudut kustom. Mengganti komponen setup otomatis membatalkan profil kalibrasi yang tidak lagi sesuai.
+9. **Instructor Blind Defect Challenge**:
+   - Instruktur dapat memilih NPS dan schedule pipeline, lalu menanam LOF, crack, incomplete penetration, porosity, slag, lamination, SDH, FBH, pitting, atau general wall loss pada posisi aksial, keliling, dan kedalaman yang ditentukan.
+   - Mode siswa menyembunyikan geometri cacat. Siswa wajib mengkalibrasi probe, melakukan scanning dari beberapa arah, memilih klasifikasi cacat, lalu mengirim diagnosis untuk mendapatkan skor.
+   - Respons echo menggunakan overlap footprint probe secara halus pada arah aksial dan keliling sehingga indikasi tidak muncul atau hilang mendadak ketika melewati tepi cacat.
+
+---
+
+## Lisensi, Atribusi, dan Keselamatan
+
+- UTX menggunakan lisensi kustom **`LicenseRef-UTStudio-NC-SA`**. Penggunaan yang diizinkan bersifat non-komersial; baca [LICENSE](LICENSE) untuk syarat lengkap.
+- Pemberitahuan atribusi dan batas penggunaan ada di [NOTICE](NOTICE). Lisensi dependency tercatat di [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Ringkasan perubahan rilis stabil tersedia di [RELEASE_NOTES.md](RELEASE_NOTES.md).
+- UTX adalah simulator pendidikan, bukan instrumen NDT tersertifikasi dan bukan dasar tunggal untuk keputusan keselamatan atau penerimaan hasil inspeksi lapangan.
+
 ---
 
 ## Cara Menjalankan
 
-### Opsi A — Download Langsung File `.exe` (Windows x64, Tanpa Install Rust)
+### Opsi A — Download Langsung File `UTX.exe` (Windows x64, Tanpa Install Rust)
 
-1. Buka halaman **[GitHub Releases](https://github.com/dead14/ut-ndt-studio/releases/latest)** atau download langsung **[UT-Studio-v2.0.0-beta-windows-x64.exe](https://github.com/dead14/ut-ndt-studio/releases/download/v2.0.0-beta/UT-Studio-v2.0.0-beta-windows-x64.exe)**.
-2. Klik dua kali file `.exe` tersebut untuk langsung menjalankan aplikasi.
+1. Buka halaman **[GitHub Releases](https://github.com/dead14/ut-ndt-studio/releases/latest)** dan download aset **UTX v2.1.0 Stable** untuk Windows x64.
+2. Klik dua kali file `.exe` tersebut untuk langsung menjalankan aplikasi **UTX**.
 3. *(Opsional)* Jika muncul peringatan **Windows SmartScreen** karena binary belum di-code-sign, klik **More info** → **Run anyway**.
 
 ---
@@ -65,7 +96,7 @@ cargo run --release
 ```bash
 cargo build --release
 ```
-Hasil build tersedia di `target/release/ut_simulator.exe` (Windows) atau `target/release/ut_simulator` (Linux/macOS).
+Hasil build tersedia di `target/release/UTX.exe` (Windows) atau `target/release/UTX` (Linux/macOS).
 
 ---
 
@@ -73,6 +104,7 @@ Hasil build tersedia di `target/release/ut_simulator.exe` (Windows) atau `target
 
 | Area / Tombol | Fungsi |
 | :--- | :--- |
+| **Klik Logo `UTX` Kiri Atas** | Membuka panel Project: save/load session, screenshot, Help, dan About |
 | **3D Viewport (`Left-Drag` / `Scroll`)** | Putar kamera 3D (Orbit) / Zoom |
 | **3D Viewport (`Right-Drag` / `Shift+Drag`)** | Geser posisi probe langsung di permukaan 3D |
 | **2D Cross-Section (`Left-Drag` / `Right-Click`)** | Geser posisi probe / Balik arah hadap probe |

@@ -8,6 +8,7 @@
 
 # Temporary screenshots & build harness files
 /shots/
+/checks/
 ut_screenshot.png
 mechanics.json
 MECHANICS.md

@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: LicenseRef-UTStudio-NC-SA
+// Copyright (c) 2026 dead14 (https://github.com/dead14/ut-ndt-studio)
+// Required Notice: 100% Free Non-Commercial Software by @dead14. Selling, rebranding,
+// closed-source redistribution, or removing attribution is strictly prohibited. See LICENSE.
+
 use crate::model::*;
 use crate::physics::*;
 use eframe::egui::{
@@ -10,7 +15,7 @@ pub fn draw_digital_xt_pro(
     ui: &mut egui::Ui,
     state: &mut SimState,
     sim_frame: &SimFrame,
-    peak_trace: &mut Vec<f32>,
+    peak_trace: &mut [f32],
 ) -> bool {
     let mut dirty = false;
 
@@ -141,25 +146,43 @@ pub fn draw_digital_xt_pro(
                                     format!("REF GAIN locked at {:.1} dB", state.ref_gain_db);
                             } else if state.xt_active_param == XtActiveParam::Gain {
                                 // Cycling GAIN key steps dB increment just like real EPOCH XT!
-                                state.gain_step_db = match (state.gain_step_db * 10.0).round() as i32
-                                {
-                                    1 => 0.5,
-                                    5 => 1.0,
-                                    10 => 2.0,
-                                    20 => 6.0,
-                                    _ => 0.1,
-                                };
+                                state.gain_step_db =
+                                    match (state.gain_step_db * 10.0).round() as i32 {
+                                        1 => 0.5,
+                                        5 => 1.0,
+                                        10 => 2.0,
+                                        20 => 6.0,
+                                        _ => 0.1,
+                                    };
                                 state.status_notice =
                                     format!("Gain increment set to ±{:.1} dB", state.gain_step_db);
                             } else {
                                 state.xt_active_param = XtActiveParam::Gain;
                             }
                         }
-                        if xt_key(ui, None, "@UP", "COARSE", Vec2::new(kw, kh), grn_k, Color32::BLACK, false) {
+                        if xt_key(
+                            ui,
+                            None,
+                            "@UP",
+                            "COARSE",
+                            Vec2::new(kw, kh),
+                            grn_k,
+                            Color32::BLACK,
+                            false,
+                        ) {
                             adjust_active_param(state, 1.0, true);
                             dirty = true;
                         }
-                        if xt_key(ui, None, "MEAS", "RESET", Vec2::new(kw, kh), mag_k, Color32::WHITE, false) {
+                        if xt_key(
+                            ui,
+                            None,
+                            "MEAS",
+                            "RESET",
+                            Vec2::new(kw, kh),
+                            mag_k,
+                            Color32::WHITE,
+                            false,
+                        ) {
                             peak_trace.fill(0.0);
                             state.xt_menu_page = XtMenuPage::Main;
                             state.second_fn = false;
@@ -170,7 +193,16 @@ pub fn draw_digital_xt_pro(
                     // Nav Row 2: [◄]  [ENTER]  [►]
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
-                        if xt_key(ui, None, "@LT", "FINE -", Vec2::new(kw, kh), grn_k, Color32::BLACK, false) {
+                        if xt_key(
+                            ui,
+                            None,
+                            "@LT",
+                            "FINE -",
+                            Vec2::new(kw, kh),
+                            grn_k,
+                            Color32::BLACK,
+                            false,
+                        ) {
                             adjust_active_param(state, -1.0, false);
                             dirty = true;
                         }
@@ -205,7 +237,16 @@ pub fn draw_digital_xt_pro(
                             }
                             dirty = true;
                         }
-                        if xt_key(ui, None, "@RT", "FINE +", Vec2::new(kw, kh), grn_k, Color32::BLACK, false) {
+                        if xt_key(
+                            ui,
+                            None,
+                            "@RT",
+                            "FINE +",
+                            Vec2::new(kw, kh),
+                            grn_k,
+                            Color32::BLACK,
+                            false,
+                        ) {
                             adjust_active_param(state, 1.0, false);
                             dirty = true;
                         }
@@ -230,11 +271,29 @@ pub fn draw_digital_xt_pro(
                         ) {
                             state.freeze_ascan = !state.freeze_ascan;
                         }
-                        if xt_key(ui, None, "@DN", "COARSE", Vec2::new(kw, kh), grn_k, Color32::BLACK, false) {
+                        if xt_key(
+                            ui,
+                            None,
+                            "@DN",
+                            "COARSE",
+                            Vec2::new(kw, kh),
+                            grn_k,
+                            Color32::BLACK,
+                            false,
+                        ) {
                             adjust_active_param(state, -1.0, true);
                             dirty = true;
                         }
-                        if xt_key(ui, None, "SAVE", "CURVE", Vec2::new(kw, kh), mag_k, Color32::WHITE, false) {
+                        if xt_key(
+                            ui,
+                            None,
+                            "SAVE",
+                            "CURVE",
+                            Vec2::new(kw, kh),
+                            mag_k,
+                            Color32::WHITE,
+                            false,
+                        ) {
                             state.dac_setup_mode = false;
                             if state.dac_points.len() >= 2 {
                                 state.dac_enabled = true;
@@ -567,6 +626,11 @@ pub fn draw_digital_xt_pro(
                         .strong()
                         .size(11.0),
                 );
+                ui.label(
+                    egui::RichText::new("• UTX @dead14")
+                        .color(Color32::from_rgb(118, 138, 162))
+                        .size(9.2),
+                );
                 ui.separator();
                 ui.label(
                     egui::RichText::new(state.xt_active_param.label())
@@ -584,7 +648,11 @@ pub fn draw_digital_xt_pro(
 fn draw_active_param_thumbwheel(ui: &mut egui::Ui, state: &mut SimState) -> bool {
     match state.xt_active_param {
         XtActiveParam::Gain => ui
-            .add(egui::Slider::new(&mut state.gain_db, 0.0..=110.0).step_by(0.1).suffix(" dB"))
+            .add(
+                egui::Slider::new(&mut state.gain_db, 0.0..=110.0)
+                    .step_by(0.1)
+                    .suffix(" dB"),
+            )
             .changed(),
         XtActiveParam::Range => ui
             .add(egui::Slider::new(&mut state.range_mm, 10.0..=500.0).suffix(" mm"))
@@ -596,11 +664,19 @@ fn draw_active_param_thumbwheel(ui: &mut egui::Ui, state: &mut SimState) -> bool
             .add(egui::Slider::new(&mut state.velocity_ms, 1500.0..=7000.0).suffix(" m/s"))
             .changed(),
         XtActiveParam::Zero => ui
-            .add(egui::Slider::new(&mut state.zero_offset_us, 0.0..=25.0).step_by(0.01).suffix(" µs"))
+            .add(
+                egui::Slider::new(&mut state.zero_offset_us, 0.0..=25.0)
+                    .step_by(0.01)
+                    .suffix(" µs"),
+            )
             .changed(),
         XtActiveParam::Angle => {
             let ch = ui
-                .add(egui::Slider::new(&mut state.inst_angle_deg, 0.0..=85.0).step_by(0.1).suffix("°"))
+                .add(
+                    egui::Slider::new(&mut state.inst_angle_deg, 0.0..=85.0)
+                        .step_by(0.1)
+                        .suffix("°"),
+                )
                 .changed();
             if (state.inst_angle_deg - state.true_beam_angle_deg()).abs() <= 0.4
                 && !state.is_compression_probe()
@@ -617,15 +693,25 @@ fn draw_active_param_thumbwheel(ui: &mut egui::Ui, state: &mut SimState) -> bool
             .changed(),
         XtActiveParam::Prf => {
             let mut p = state.prf_hz as f32;
-            let ch = ui.add(egui::Slider::new(&mut p, 10.0..=1000.0).suffix(" Hz")).changed();
+            let ch = ui
+                .add(egui::Slider::new(&mut p, 10.0..=1000.0).suffix(" Hz"))
+                .changed();
             state.prf_hz = p as u16;
             ch
         }
         XtActiveParam::Energy => ui
-            .add(egui::Slider::new(&mut state.pulser_voltage_v, 50.0..=475.0).step_by(25.0).suffix(" V"))
+            .add(
+                egui::Slider::new(&mut state.pulser_voltage_v, 50.0..=475.0)
+                    .step_by(25.0)
+                    .suffix(" V"),
+            )
             .changed(),
         XtActiveParam::Frequency => ui
-            .add(egui::Slider::new(&mut state.frequency_mhz, 0.5..=15.0).step_by(0.25).suffix(" MHz"))
+            .add(
+                egui::Slider::new(&mut state.frequency_mhz, 0.5..=15.0)
+                    .step_by(0.25)
+                    .suffix(" MHz"),
+            )
             .changed(),
         XtActiveParam::Gate1Start => ui
             .add(egui::Slider::new(&mut state.amp_gate.start_mm, 0.5..=400.0).suffix(" mm"))
@@ -646,10 +732,18 @@ fn draw_active_param_thumbwheel(ui: &mut egui::Ui, state: &mut SimState) -> bool
             .add(egui::Slider::new(&mut state.transit_gate.level_pct, 4.0..=95.0).suffix("%"))
             .changed(),
         XtActiveParam::CalRef1 => ui
-            .add(egui::Slider::new(&mut state.auto_cal.ref1_mm, 2.0..=200.0).step_by(1.0).suffix(" mm"))
+            .add(
+                egui::Slider::new(&mut state.auto_cal.ref1_mm, 2.0..=200.0)
+                    .step_by(1.0)
+                    .suffix(" mm"),
+            )
             .changed(),
         XtActiveParam::CalRef2 => ui
-            .add(egui::Slider::new(&mut state.auto_cal.ref2_mm, 5.0..=300.0).step_by(1.0).suffix(" mm"))
+            .add(
+                egui::Slider::new(&mut state.auto_cal.ref2_mm, 5.0..=300.0)
+                    .step_by(1.0)
+                    .suffix(" mm"),
+            )
             .changed(),
         _ => false,
     }
@@ -716,7 +810,14 @@ fn draw_xt_lcd_screen(
     p.text(
         Pos2::new(hdr.left() + 88.0, hdr.top() + 9.0),
         Align2::LEFT_CENTER,
-        format!("1d {}", if g1_amp > 1.0 { state.format_len(g1_d) } else { "---".into() }),
+        format!(
+            "1d {}",
+            if g1_amp > 1.0 {
+                state.format_len(g1_d)
+            } else {
+                "---".into()
+            }
+        ),
         FontId::monospace(10.5),
         Color32::from_rgb(75, 248, 95),
     );
@@ -725,10 +826,14 @@ fn draw_xt_lcd_screen(
     let sub_line = if state.xt_menu_page == XtMenuPage::Cal {
         match (state.auto_cal.t1_captured_us, state.auto_cal.t2_captured_us) {
             (None, _) => format!("CAL ZERO: S1={:.1}mm -> [F2/ENTER]", state.auto_cal.ref1_mm),
-            (Some(_), None) => format!("CAL VEL:  S2={:.1}mm -> [F4/ENTER]", state.auto_cal.ref2_mm),
+            (Some(_), None) => {
+                format!("CAL VEL:  S2={:.1}mm -> [F4/ENTER]", state.auto_cal.ref2_mm)
+            }
             (Some(_), Some(_)) => "2-PT CALIBRATION LOCKED ✓".to_string(),
         }
-    } else if let (Some(db_dac), Some(pct_dac)) = (sim_frame.gate1_db_vs_dac, sim_frame.gate1_pct_dac) {
+    } else if let (Some(db_dac), Some(pct_dac)) =
+        (sim_frame.gate1_db_vs_dac, sim_frame.gate1_pct_dac)
+    {
         format!("DAC {:+5.1}dB ({:4.0}%DAC)", db_dac, pct_dac)
     } else if state.couplant == CouplantType::NoneAir {
         "NO COUPLANT — DRY AIR GAP!".to_string()
@@ -745,7 +850,11 @@ fn draw_xt_lcd_screen(
             sim_frame.amp_gate_time_us
         )
     } else {
-        format!("TOF: {:5.2} µs   N:{:.1}mm", sim_frame.amp_gate_time_us, state.near_field_mm())
+        format!(
+            "TOF: {:5.2} µs   N:{:.1}mm",
+            sim_frame.amp_gate_time_us,
+            state.near_field_mm()
+        )
     };
     let sub_col = if state.couplant == CouplantType::NoneAir {
         Color32::from_rgb(255, 80, 80)
@@ -766,15 +875,9 @@ fn draw_xt_lcd_screen(
     let (pri_tag, pri_val_opt) = if state.echo_to_echo {
         ("E-E", sim_frame.echo_to_echo_mm)
     } else if state.is_compression_probe() {
-        (
-            "1TH",
-            if g1_amp > 1.0 { Some(g1_sp) } else { None },
-        )
+        ("1TH", if g1_amp > 1.0 { Some(g1_sp) } else { None })
     } else {
-        (
-            "1SP",
-            if g1_amp > 1.0 { Some(g1_sp) } else { None },
-        )
+        ("1SP", if g1_amp > 1.0 { Some(g1_sp) } else { None })
     };
     p.text(
         Pos2::new(hdr.right() - 122.0, hdr.top() + 8.5),
@@ -795,9 +898,21 @@ fn draw_xt_lcd_screen(
         Color32::from_rgb(55, 255, 72),
     );
     // Battery icon + unit on far right
-    let bat = Rect::from_min_size(Pos2::new(hdr.right() - 21.0, hdr.top() + 4.0), Vec2::new(15.0, 7.5));
-    p.rect_stroke(bat, CornerRadius::same(1), Stroke::new(1.0_f32, Color32::from_rgb(120, 235, 110)), StrokeKind::Inside);
-    p.rect_filled(bat.shrink(1.8), CornerRadius::ZERO, Color32::from_rgb(80, 235, 95));
+    let bat = Rect::from_min_size(
+        Pos2::new(hdr.right() - 21.0, hdr.top() + 4.0),
+        Vec2::new(15.0, 7.5),
+    );
+    p.rect_stroke(
+        bat,
+        CornerRadius::same(1),
+        Stroke::new(1.0_f32, Color32::from_rgb(120, 235, 110)),
+        StrokeKind::Inside,
+    );
+    p.rect_filled(
+        bat.shrink(1.8),
+        CornerRadius::ZERO,
+        Color32::from_rgb(80, 235, 95),
+    );
     p.text(
         Pos2::new(hdr.right() - 12.0, hdr.bottom() - 8.0),
         Align2::CENTER_CENTER,
@@ -824,10 +939,19 @@ fn draw_xt_lcd_screen(
                 p.circle_filled(Pos2::new(x, y), 0.75, dot_col);
             }
         } else {
-            p.line_segment([Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())], Stroke::new(0.6_f32, line_col));
+            p.line_segment(
+                [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
+                Stroke::new(0.6_f32, line_col),
+            );
         }
         // Bottom tick & label
-        p.line_segment([Pos2::new(x, plot.bottom()), Pos2::new(x, plot.bottom() + 3.5)], Stroke::new(1.0_f32, Color32::from_rgb(190, 215, 230)));
+        p.line_segment(
+            [
+                Pos2::new(x, plot.bottom()),
+                Pos2::new(x, plot.bottom() + 3.5),
+            ],
+            Stroke::new(1.0_f32, Color32::from_rgb(190, 215, 230)),
+        );
         if gx > 0 && gx <= 10 {
             p.text(
                 Pos2::new(x, plot.bottom() + 8.5),
@@ -846,7 +970,10 @@ fn draw_xt_lcd_screen(
                 p.circle_filled(Pos2::new(x, y), 0.75, dot_col);
             }
         } else {
-            p.line_segment([Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)], Stroke::new(0.6_f32, line_col));
+            p.line_segment(
+                [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
+                Stroke::new(0.6_f32, line_col),
+            );
         }
         let pct = (5 - gy) * 20;
         if pct > 0 {
@@ -862,7 +989,13 @@ fn draw_xt_lcd_screen(
 
     // Right status gutter icons
     let gx_r = plot.right() + 11.0;
-    p.text(Pos2::new(gx_r, plot.top() + 10.0), Align2::CENTER_CENTER, "1", FontId::monospace(10.0), Color32::from_rgb(255, 80, 80));
+    p.text(
+        Pos2::new(gx_r, plot.top() + 10.0),
+        Align2::CENTER_CENTER,
+        "1",
+        FontId::monospace(10.0),
+        Color32::from_rgb(255, 80, 80),
+    );
     p.text(
         Pos2::new(gx_r, plot.top() + 24.0),
         Align2::CENTER_CENTER,
@@ -882,10 +1015,22 @@ fn draw_xt_lcd_screen(
         Color32::from_rgb(250, 232, 55),
     );
     if state.zoom_gate1 {
-        p.text(Pos2::new(gx_r, plot.bottom() - 24.0), Align2::CENTER_CENTER, "ZM", FontId::monospace(8.5), Color32::from_rgb(90, 235, 255));
+        p.text(
+            Pos2::new(gx_r, plot.bottom() - 24.0),
+            Align2::CENTER_CENTER,
+            "ZM",
+            FontId::monospace(8.5),
+            Color32::from_rgb(90, 235, 255),
+        );
     }
     if state.freeze_ascan {
-        p.text(Pos2::new(gx_r, plot.bottom() - 10.0), Align2::CENTER_CENTER, "FZ", FontId::monospace(8.5), Color32::from_rgb(255, 190, 65));
+        p.text(
+            Pos2::new(gx_r, plot.bottom() - 10.0),
+            Align2::CENTER_CENTER,
+            "FZ",
+            FontId::monospace(8.5),
+            Color32::from_rgb(255, 190, 65),
+        );
     }
 
     // === 3. LIVE VIBRATING MULTI-PEAKED GREEN A-SCAN WAVEFORM ===
@@ -952,9 +1097,12 @@ fn draw_xt_lcd_screen(
                 for step in 0..=90 {
                     let s = delay + (step as f32 / 90.0) * rng;
                     if let Some(amp) = state.dac_level_at(s) {
-                        let y =
-                            plot.bottom() - ((amp * scale_mult) / 108.0).clamp(0.0, 1.0) * plot.height();
-                        pts.push(Pos2::new(plot.left() + (step as f32 / 90.0) * plot.width(), y));
+                        let y = plot.bottom()
+                            - ((amp * scale_mult) / 108.0).clamp(0.0, 1.0) * plot.height();
+                        pts.push(Pos2::new(
+                            plot.left() + (step as f32 / 90.0) * plot.width(),
+                            y,
+                        ));
                     }
                 }
                 if pts.len() >= 2 {
@@ -994,7 +1142,8 @@ fn draw_xt_lcd_screen(
             if let Some(mp) = resp.interact_pointer_pos() {
                 if plot.contains(mp) {
                     let s_mouse = delay + ((mp.x - plot.left()) / plot.width()) * rng;
-                    let lvl_mouse = ((plot.bottom() - mp.y) / plot.height() * 108.0).clamp(5.0, 95.0);
+                    let lvl_mouse =
+                        ((plot.bottom() - mp.y) / plot.height() * 108.0).clamp(5.0, 95.0);
                     if ui.input(|i| i.modifiers.shift) && state.transit_gate.enabled {
                         state.transit_gate.start_mm =
                             (s_mouse - state.transit_gate.width_mm * 0.5).max(0.5);
@@ -1019,9 +1168,18 @@ fn draw_xt_lcd_screen(
             if f1 > f0 {
                 let x_a = plot.left() + f0 * plot.width();
                 let x_b = plot.left() + f1 * plot.width();
-                p.line_segment([Pos2::new(x_a, gy), Pos2::new(x_b, gy)], Stroke::new(2.6_f32, col));
-                p.line_segment([Pos2::new(x_a, gy - 4.0), Pos2::new(x_a, gy + 4.0)], Stroke::new(1.6_f32, col));
-                p.line_segment([Pos2::new(x_b, gy - 4.0), Pos2::new(x_b, gy + 4.0)], Stroke::new(1.6_f32, col));
+                p.line_segment(
+                    [Pos2::new(x_a, gy), Pos2::new(x_b, gy)],
+                    Stroke::new(2.6_f32, col),
+                );
+                p.line_segment(
+                    [Pos2::new(x_a, gy - 4.0), Pos2::new(x_a, gy + 4.0)],
+                    Stroke::new(1.6_f32, col),
+                );
+                p.line_segment(
+                    [Pos2::new(x_b, gy - 4.0), Pos2::new(x_b, gy + 4.0)],
+                    Stroke::new(1.6_f32, col),
+                );
             }
         };
         draw_gate(state.amp_gate, Color32::from_rgb(248, 36, 36));
@@ -1039,13 +1197,28 @@ fn draw_xt_lcd_screen(
     // === 6. AUTHENTIC 4-ROW EPOCH XT PARAMETER TABLE WITH BLUE ACTIVE SELECTION ===
     let tbl_top = plot.bottom() + 14.0;
     let tbl_bot = rect.bottom() - 15.0;
-    let tbl_rect = Rect::from_min_max(Pos2::new(rect.left() + 2.0, tbl_top), Pos2::new(rect.right() - 2.0, tbl_bot));
+    let tbl_rect = Rect::from_min_max(
+        Pos2::new(rect.left() + 2.0, tbl_top),
+        Pos2::new(rect.right() - 2.0, tbl_bot),
+    );
     p.rect_filled(tbl_rect, CornerRadius::ZERO, Color32::from_rgb(8, 12, 18));
 
     let cells: [(XtActiveParam, &str, String); 12] = [
-        (XtActiveParam::Delay, "Dly", state.format_len(state.x_shift_mm)),
-        (XtActiveParam::Gain, "Gain", format!("{:.1}dB", state.gain_db)),
-        (XtActiveParam::Range, "Rng", state.format_len(state.range_mm)),
+        (
+            XtActiveParam::Delay,
+            "Dly",
+            state.format_len(state.x_shift_mm),
+        ),
+        (
+            XtActiveParam::Gain,
+            "Gain",
+            format!("{:.1}dB", state.gain_db),
+        ),
+        (
+            XtActiveParam::Range,
+            "Rng",
+            state.format_len(state.range_mm),
+        ),
         (
             XtActiveParam::Velocity,
             "Vel",
@@ -1056,10 +1229,26 @@ fn draw_xt_lcd_screen(
             },
         ),
         (XtActiveParam::Prf, "PRF", format!("{}Hz", state.prf_hz)),
-        (XtActiveParam::Gate1Start, "Mode", state.probe_mode.short_xt_label().into()),
-        (XtActiveParam::Zero, "Zero", format!("{:.3}µs", state.zero_offset_us)),
-        (XtActiveParam::Frequency, "Freq", format!("{:.2}MHz", state.frequency_mhz)),
-        (XtActiveParam::Filter, "Filt", state.filter_band.label().into()),
+        (
+            XtActiveParam::Gate1Start,
+            "Mode",
+            state.probe_mode.short_xt_label().into(),
+        ),
+        (
+            XtActiveParam::Zero,
+            "Zero",
+            format!("{:.3}µs", state.zero_offset_us),
+        ),
+        (
+            XtActiveParam::Frequency,
+            "Freq",
+            format!("{:.2}MHz", state.frequency_mhz),
+        ),
+        (
+            XtActiveParam::Filter,
+            "Filt",
+            state.filter_band.label().into(),
+        ),
         (
             XtActiveParam::Angle,
             "Ang",
@@ -1074,7 +1263,11 @@ fn draw_xt_lcd_screen(
             XtActiveParam::Rectify,
             "Rect",
             if state.suppression_pct > 0.5 {
-                format!("{} R{:.0}%", state.rectify_mode.icon_char(), state.suppression_pct)
+                format!(
+                    "{} R{:.0}%",
+                    state.rectify_mode.icon_char(),
+                    state.suppression_pct
+                )
             } else {
                 state.rectify_mode.short_label().into()
             },
@@ -1087,7 +1280,10 @@ fn draw_xt_lcd_screen(
         let col = idx % 3;
         let row = idx / 3;
         let cr = Rect::from_min_size(
-            Pos2::new(tbl_rect.left() + col as f32 * cw, tbl_rect.top() + row as f32 * rh),
+            Pos2::new(
+                tbl_rect.left() + col as f32 * cw,
+                tbl_rect.top() + row as f32 * rh,
+            ),
             Vec2::new(cw - 1.0, rh),
         );
         let is_sel = state.xt_active_param == *param;
@@ -1156,7 +1352,11 @@ fn xt_softkey_labels(state: &SimState) -> [String; 5] {
             "Auto CAL".into(),
             "DAC/TCG".into(),
             "Gates".into(),
-            if state.echo_to_echo { "E-to-E ✓".into() } else { "E-to-E".into() },
+            if state.echo_to_echo {
+                "E-to-E ✓".into()
+            } else {
+                "E-to-E".into()
+            },
             state.couplant.short_label().chars().take(8).collect(),
         ],
         XtMenuPage::Cal => [
@@ -1183,15 +1383,27 @@ fn xt_softkey_labels(state: &SimState) -> [String; 5] {
                 "DAC OFF".into()
             },
             "Add Pt".into(),
-            if state.tcg_enabled { "TCG ON".into() } else { "TCG OFF".into() },
-            if state.echo_to_echo { "E-E ON".into() } else { "E-E OFF".into() },
+            if state.tcg_enabled {
+                "TCG ON".into()
+            } else {
+                "TCG OFF".into()
+            },
+            if state.echo_to_echo {
+                "E-E ON".into()
+            } else {
+                "E-E OFF".into()
+            },
             "Done/Clr".into(),
         ],
         XtMenuPage::Gates => [
             "G1 Strt".into(),
             "G1 Wdth".into(),
             "G1 Lvl".into(),
-            if state.transit_gate.enabled { "G2 ON".into() } else { "G2 OFF".into() },
+            if state.transit_gate.enabled {
+                "G2 ON".into()
+            } else {
+                "G2 OFF".into()
+            },
             "G2 Strt".into(),
         ],
         XtMenuPage::Pulser => [
@@ -1209,14 +1421,26 @@ fn xt_softkey_labels(state: &SimState) -> [String; 5] {
             format!("Rej {:.0}%", state.suppression_pct),
         ],
         XtMenuPage::DisplaySetup => [
-            if state.grid_dots_style { "Grid:Dot".into() } else { "Grid:Lin".into() },
+            if state.grid_dots_style {
+                "Grid:Dot".into()
+            } else {
+                "Grid:Lin".into()
+            },
             "Split3D".into(),
             "3D Only".into(),
             "2D Only".into(),
-            if state.zoom_gate1 { "Zoom ON".into() } else { "Zoom G1".into() },
+            if state.zoom_gate1 {
+                "Zoom ON".into()
+            } else {
+                "Zoom G1".into()
+            },
         ],
         XtMenuPage::InstrSetup => [
-            if state.unit_imperial_inch { "Unit: in".into() } else { "Unit: mm".into() },
+            if state.unit_imperial_inch {
+                "Unit: in".into()
+            } else {
+                "Unit: mm".into()
+            },
             "PRF -".into(),
             "PRF +".into(),
             "Cal V1".into(),
@@ -1302,7 +1526,8 @@ fn handle_xt_softkey(state: &mut SimState, sim_frame: &SimFrame, idx: usize) {
                     state.dac_setup_mode = true;
                     state.dac_enabled = true;
                     state.status_notice =
-                        "DAC Setup: Gate 1/4T SDH at ~80% FSH -> press F2 (Add Pt) or ENTER!".into();
+                        "DAC Setup: Gate 1/4T SDH at ~80% FSH -> press F2 (Add Pt) or ENTER!"
+                            .into();
                 } else {
                     state.dac_setup_mode = false;
                     state.dac_enabled = !state.dac_enabled;
@@ -1314,12 +1539,14 @@ fn handle_xt_softkey(state: &mut SimState, sim_frame: &SimFrame, idx: usize) {
                     state.dac_enabled = true;
                     state.tcg_enabled = !state.tcg_enabled;
                     state.status_notice = if state.tcg_enabled {
-                        "TCG (Time-Corrected Gain) ON: All reference depths equalized to 80% FSH!".into()
+                        "TCG (Time-Corrected Gain) ON: All reference depths equalized to 80% FSH!"
+                            .into()
                     } else {
                         "TCG OFF: Standard curved DAC display".into()
                     };
                 } else {
-                    state.status_notice = "Record at least 2 DAC points before enabling TCG!".into();
+                    state.status_notice =
+                        "Record at least 2 DAC points before enabling TCG!".into();
                 }
             }
             3 => {
@@ -1332,8 +1559,10 @@ fn handle_xt_softkey(state: &mut SimState, sim_frame: &SimFrame, idx: usize) {
                 if state.dac_setup_mode && state.dac_points.len() >= 2 {
                     state.dac_setup_mode = false;
                     state.dac_enabled = true;
-                    state.status_notice =
-                        format!("DAC Curve completed ({} reference points)!", state.dac_points.len());
+                    state.status_notice = format!(
+                        "DAC Curve completed ({} reference points)!",
+                        state.dac_points.len()
+                    );
                 } else {
                     state.dac_points.clear();
                     state.dac_enabled = false;
@@ -1481,12 +1710,24 @@ fn adjust_active_param(state: &mut SimState, dir: f32, coarse: bool) {
             state.gain_db = (state.gain_db + step).clamp(0.0, 110.0);
         }
         XtActiveParam::Range => state.range_mm = (state.range_mm + 2.5 * mult).clamp(10.0, 500.0),
-        XtActiveParam::Delay => state.x_shift_mm = (state.x_shift_mm + 1.0 * mult).clamp(-15.0, 200.0),
-        XtActiveParam::Velocity => state.velocity_ms = (state.velocity_ms + 5.0 * mult).clamp(1500.0, 7000.0),
-        XtActiveParam::Zero => state.zero_offset_us = (state.zero_offset_us + 0.02 * mult).clamp(0.0, 25.0),
-        XtActiveParam::Angle => state.inst_angle_deg = (state.inst_angle_deg + 0.1 * mult).clamp(0.0, 85.0),
-        XtActiveParam::Thickness => state.inst_thickness_mm = (state.inst_thickness_mm + 0.2 * mult).clamp(2.0, 80.0),
-        XtActiveParam::Reject => state.suppression_pct = (state.suppression_pct + 1.0 * mult).clamp(0.0, 80.0),
+        XtActiveParam::Delay => {
+            state.x_shift_mm = (state.x_shift_mm + 1.0 * mult).clamp(-15.0, 200.0)
+        }
+        XtActiveParam::Velocity => {
+            state.velocity_ms = (state.velocity_ms + 5.0 * mult).clamp(1500.0, 7000.0)
+        }
+        XtActiveParam::Zero => {
+            state.zero_offset_us = (state.zero_offset_us + 0.02 * mult).clamp(0.0, 25.0)
+        }
+        XtActiveParam::Angle => {
+            state.inst_angle_deg = (state.inst_angle_deg + 0.1 * mult).clamp(0.0, 85.0)
+        }
+        XtActiveParam::Thickness => {
+            state.inst_thickness_mm = (state.inst_thickness_mm + 0.2 * mult).clamp(2.0, 80.0)
+        }
+        XtActiveParam::Reject => {
+            state.suppression_pct = (state.suppression_pct + 1.0 * mult).clamp(0.0, 80.0)
+        }
         XtActiveParam::Prf => {
             let nl = (state.prf_hz as f32 + 10.0 * mult).clamp(10.0, 1000.0);
             state.prf_hz = nl as u16;
@@ -1502,14 +1743,33 @@ fn adjust_active_param(state: &mut SimState, dir: f32, coarse: bool) {
         }
         XtActiveParam::Filter => state.filter_band = state.filter_band.next(),
         XtActiveParam::Rectify => state.rectify_mode = state.rectify_mode.next(),
-        XtActiveParam::Gate1Start => state.amp_gate.start_mm = (state.amp_gate.start_mm + 1.0 * mult).clamp(0.5, 400.0),
-        XtActiveParam::Gate1Width => state.amp_gate.width_mm = (state.amp_gate.width_mm + 1.0 * mult).clamp(2.0, 200.0),
-        XtActiveParam::Gate1Level => state.amp_gate.level_pct = (state.amp_gate.level_pct + 2.0 * mult).clamp(4.0, 95.0),
-        XtActiveParam::Gate2Start => state.transit_gate.start_mm = (state.transit_gate.start_mm + 1.0 * mult).clamp(1.0, 450.0),
-        XtActiveParam::Gate2Width => state.transit_gate.width_mm = (state.transit_gate.width_mm + 1.0 * mult).clamp(2.0, 200.0),
-        XtActiveParam::Gate2Level => state.transit_gate.level_pct = (state.transit_gate.level_pct + 2.0 * mult).clamp(4.0, 95.0),
-        XtActiveParam::CalRef1 => state.auto_cal.ref1_mm = (state.auto_cal.ref1_mm + 1.0 * mult).clamp(2.0, 250.0),
-        XtActiveParam::CalRef2 => state.auto_cal.ref2_mm = (state.auto_cal.ref2_mm + 1.0 * mult).clamp(5.0, 300.0),
+        XtActiveParam::Gate1Start => {
+            state.amp_gate.start_mm = (state.amp_gate.start_mm + 1.0 * mult).clamp(0.5, 400.0)
+        }
+        XtActiveParam::Gate1Width => {
+            state.amp_gate.width_mm = (state.amp_gate.width_mm + 1.0 * mult).clamp(2.0, 200.0)
+        }
+        XtActiveParam::Gate1Level => {
+            state.amp_gate.level_pct = (state.amp_gate.level_pct + 2.0 * mult).clamp(4.0, 95.0)
+        }
+        XtActiveParam::Gate2Start => {
+            state.transit_gate.start_mm =
+                (state.transit_gate.start_mm + 1.0 * mult).clamp(1.0, 450.0)
+        }
+        XtActiveParam::Gate2Width => {
+            state.transit_gate.width_mm =
+                (state.transit_gate.width_mm + 1.0 * mult).clamp(2.0, 200.0)
+        }
+        XtActiveParam::Gate2Level => {
+            state.transit_gate.level_pct =
+                (state.transit_gate.level_pct + 2.0 * mult).clamp(4.0, 95.0)
+        }
+        XtActiveParam::CalRef1 => {
+            state.auto_cal.ref1_mm = (state.auto_cal.ref1_mm + 1.0 * mult).clamp(2.0, 250.0)
+        }
+        XtActiveParam::CalRef2 => {
+            state.auto_cal.ref2_mm = (state.auto_cal.ref2_mm + 1.0 * mult).clamp(5.0, 300.0)
+        }
     }
 }
 

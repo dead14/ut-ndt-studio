@@ -1,7 +1,66 @@
+// SPDX-License-Identifier: LicenseRef-UTStudio-NC-SA
+// Copyright (c) 2026 dead14 (https://github.com/dead14/ut-ndt-studio)
+// Required Notice: 100% Free Non-Commercial Software by @dead14. Selling, rebranding,
+// closed-source redistribution, or removing attribution is strictly prohibited. See LICENSE.
+
 pub use crate::catalog::*;
 use eframe::egui::Color32;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+
+fn default_session_generator() -> String {
+    crate::branding::SESSION_GENERATOR_TAG.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calibration_is_bound_to_probe_wedge_material_and_temperature() {
+        let mut state = SimState::default();
+        assert!(!state.calibration_is_valid());
+        state.auto_calibrate_probe();
+        assert!(state.calibration_is_valid());
+
+        state.apply_probe_preset(ProbeCatalogId::OlympusA109S);
+        assert!(!state.calibration_is_valid());
+        state.auto_calibrate_probe();
+        assert!(state.calibration_is_valid());
+
+        state.advanced.temperature_c += 8.0;
+        assert!(!state.calibration_is_valid());
+    }
+
+    #[test]
+    fn circumferential_response_fades_smoothly_at_defect_edge() {
+        let mut defect = Defect::empty(1);
+        defect.enabled = true;
+        defect.segments = vec![([0.0, 4.0], [1.0, 8.0])];
+        defect.circ_start_mm = 100.0;
+        defect.circ_length_mm = 20.0;
+        let circ = 500.0;
+
+        assert_eq!(defect.circumferential_weight(110.0, circ, 10.0), 1.0);
+        let edge_fade = defect.circumferential_weight(125.0, circ, 10.0);
+        assert!(edge_fade > 0.0 && edge_fade < 1.0);
+        assert_eq!(defect.circumferential_weight(140.0, circ, 10.0), 0.0);
+    }
+
+    #[test]
+    fn instructor_challenge_scores_correct_diagnosis() {
+        let mut state = SimState::default();
+        state.challenge.draft_kind = DefectKind::SlagInclusion;
+        state.plant_instructor_defect();
+        state.start_blind_challenge();
+        state.challenge.guess = Some(DefectKind::SlagInclusion);
+        state.submit_defect_guess();
+
+        assert!(state.challenge.correct);
+        assert_eq!(state.challenge.score, 1);
+        assert!(state.hide_defects);
+    }
+}
 
 pub const RULER_HALF_SPAN_MM: f32 = 130.0;
 pub const TRUE_VEL_STEEL_L_MS: f32 = 5920.0;
@@ -41,8 +100,195 @@ pub enum SimMode {
     Corrosion,
     Tofd,
     Strip,
+    Paut,
     Rast,
     Tky,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PautScanType {
+    Sectorial,
+    Linear,
+    Compound,
+    Tfm,
+}
+
+impl PautScanType {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sectorial => "Sectorial S-scan",
+            Self::Linear => "Linear E-scan",
+            Self::Compound => "Compound scan",
+            Self::Tfm => "FMC / TFM",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PautLayout {
+    Abcs,
+    Acs,
+    As,
+    Tfm,
+}
+
+impl PautLayout {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Abcs => "A-B-C-S",
+            Self::Acs => "A-C-S",
+            Self::As => "A-S",
+            Self::Tfm => "A-TFM",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TfmWaveSet {
+    Ll,
+    Tt,
+    Tttt,
+    Ttt,
+}
+
+impl TfmWaveSet {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ll => "L-L",
+            Self::Tt => "T-T",
+            Self::Tttt => "TT-TT",
+            Self::Ttt => "TT-T",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AdvancedPhysics {
+    pub probe_skew_deg: f32,
+    pub probe_tilt_deg: f32,
+    pub probe_lift_mm: f32,
+    pub couplant_uniformity: f32,
+    pub couplant_bubbles: f32,
+    pub scan_speed_mm_s: f32,
+    pub mode_conversion: bool,
+    pub crack_tip_diffraction: bool,
+    pub surface_wave: bool,
+    pub anisotropy_pct: f32,
+    pub cladding_enabled: bool,
+    pub cladding_thickness_mm: f32,
+    pub irregular_flaws: bool,
+    pub corrosion_years: f32,
+    pub corrosion_rate_mm_year: f32,
+    pub immersion_enabled: bool,
+    pub water_path_mm: f32,
+    pub temperature_c: f32,
+    pub beam_volume_3d: bool,
+    pub pod_trials: u16,
+    pub pod_detection_pct: f32,
+}
+
+impl Default for AdvancedPhysics {
+    fn default() -> Self {
+        Self {
+            probe_skew_deg: 0.0,
+            probe_tilt_deg: 0.0,
+            probe_lift_mm: 0.0,
+            couplant_uniformity: 0.94,
+            couplant_bubbles: 0.04,
+            scan_speed_mm_s: 35.0,
+            mode_conversion: true,
+            crack_tip_diffraction: true,
+            surface_wave: false,
+            anisotropy_pct: 0.0,
+            cladding_enabled: false,
+            cladding_thickness_mm: 3.0,
+            irregular_flaws: true,
+            corrosion_years: 0.0,
+            corrosion_rate_mm_year: 0.12,
+            immersion_enabled: false,
+            water_path_mm: 25.0,
+            temperature_c: 20.0,
+            beam_volume_3d: true,
+            pod_trials: 100,
+            pod_detection_pct: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PautSettings {
+    pub scan_type: PautScanType,
+    pub layout: PautLayout,
+    pub elements: u16,
+    pub first_element: u16,
+    pub aperture: u16,
+    pub start_angle_deg: f32,
+    pub end_angle_deg: f32,
+    pub angle_step_deg: f32,
+    pub focus_depth_mm: f32,
+    pub selected_angle_deg: f32,
+    pub scan_start_mm: f32,
+    pub scan_end_mm: f32,
+    pub scan_resolution_mm: f32,
+    pub index_length_mm: f32,
+    pub index_resolution_mm: f32,
+    pub scan_cursor_mm: f32,
+    pub index_cursor_mm: f32,
+    pub acquisition_running: bool,
+    pub data_complete: bool,
+    pub merged_bscan: bool,
+    pub gate_i_enabled: bool,
+    pub gate_i_start_mm: f32,
+    pub gate_i_width_mm: f32,
+    pub palette_start_pct: f32,
+    pub palette_range_pct: f32,
+    pub tfm_wave_set: TfmWaveSet,
+    pub tfm_envelope: bool,
+    pub auto_80: bool,
+}
+
+impl Default for PautSettings {
+    fn default() -> Self {
+        Self {
+            scan_type: PautScanType::Sectorial,
+            layout: PautLayout::Abcs,
+            elements: 64,
+            first_element: 1,
+            aperture: 16,
+            start_angle_deg: 40.0,
+            end_angle_deg: 75.0,
+            angle_step_deg: 1.0,
+            focus_depth_mm: 12.0,
+            selected_angle_deg: 60.0,
+            scan_start_mm: -80.0,
+            scan_end_mm: 80.0,
+            scan_resolution_mm: 1.0,
+            index_length_mm: 120.0,
+            index_resolution_mm: 2.0,
+            scan_cursor_mm: 0.0,
+            index_cursor_mm: 25.0,
+            acquisition_running: true,
+            data_complete: true,
+            merged_bscan: true,
+            gate_i_enabled: true,
+            gate_i_start_mm: 0.5,
+            gate_i_width_mm: 8.0,
+            palette_start_pct: 0.0,
+            palette_range_pct: 100.0,
+            tfm_wave_set: TfmWaveSet::Tt,
+            tfm_envelope: true,
+            auto_80: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,10 +466,13 @@ impl XtActiveParam {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LeftDrawerTab {
     None,
+    Project,
     ProbeAndWedge,
     SpecimenAndMaterial,
     DefectAndCorrosion,
+    Instructor,
     TrainingGuide,
+    AdvancedPhysics,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,6 +505,7 @@ pub enum ColorMapScheme {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::enum_variant_names)]
 pub enum TkyDrawing {
     TJoint,
     YJoint,
@@ -375,15 +625,34 @@ impl Defect {
         }
     }
 
+    /// Smooth circumferential overlap between a finite probe footprint and the
+    /// defect extent. Avoids physically impossible one-frame echo jumps at the
+    /// leading/trailing edge of a defect while scanning around a pipe.
+    pub fn circumferential_weight(&self, pos_mm: f32, circ_mm: f32, footprint_mm: f32) -> f32 {
+        if !self.enabled || self.segments.is_empty() || self.circ_length_mm <= 0.1 {
+            return 0.0;
+        }
+        let circ = circ_mm.max(1.0);
+        let center = (self.circ_start_mm + self.circ_length_mm * 0.5).rem_euclid(circ);
+        let signed = (pos_mm.rem_euclid(circ) - center + circ * 0.5).rem_euclid(circ) - circ * 0.5;
+        let outside = (signed.abs() - self.circ_length_mm * 0.5).max(0.0);
+        if outside <= f32::EPSILON {
+            return 1.0;
+        }
+        let margin = footprint_mm.max(0.5);
+        let t = (1.0 - outside / margin).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
     pub fn vertical_tips(&self) -> Option<([f32; 2], [f32; 2])> {
         let mut top: Option<[f32; 2]> = None;
         let mut bot: Option<[f32; 2]> = None;
         for &(a, b) in &self.segments {
             for pt in [a, b] {
-                if top.map_or(true, |t| pt[1] < t[1]) {
+                if top.is_none_or(|t| pt[1] < t[1]) {
                     top = Some(pt);
                 }
-                if bot.map_or(true, |t| pt[1] > t[1]) {
+                if bot.is_none_or(|t| pt[1] > t[1]) {
                     bot = Some(pt);
                 }
             }
@@ -431,6 +700,26 @@ pub struct AutoCalState {
     pub angle_index_verified: bool,
     pub angle_beam_verified: bool,
     pub shear_range_calibrated: bool,
+    #[serde(default)]
+    pub dac_calibrated: bool,
+    #[serde(default)]
+    pub calibrated_probe: Option<ProbeCatalogId>,
+    #[serde(default)]
+    pub calibrated_wedge: Option<WedgeShoe>,
+    #[serde(default)]
+    pub calibrated_material: Option<SpecMaterial>,
+    #[serde(default)]
+    pub calibrated_probe_mode: Option<ProbeMode>,
+    #[serde(default)]
+    pub calibrated_temperature_c: Option<i16>,
+    #[serde(default)]
+    pub calibrated_true_angle_deg: Option<f32>,
+    #[serde(default)]
+    pub calibrated_true_delay_us: Option<f32>,
+    #[serde(default)]
+    pub calibrated_true_velocity_ms: Option<f32>,
+    #[serde(default)]
+    pub automatic: bool,
 }
 
 impl Default for AutoCalState {
@@ -444,12 +733,78 @@ impl Default for AutoCalState {
             angle_index_verified: false,
             angle_beam_verified: false,
             shear_range_calibrated: false,
+            dac_calibrated: false,
+            calibrated_probe: None,
+            calibrated_wedge: None,
+            calibrated_material: None,
+            calibrated_probe_mode: None,
+            calibrated_temperature_c: None,
+            calibrated_true_angle_deg: None,
+            calibrated_true_delay_us: None,
+            calibrated_true_velocity_ms: None,
+            automatic: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum TrainingRole {
+    #[default]
+    FreePractice,
+    Instructor,
+    Student,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DefectChallenge {
+    pub role: TrainingRole,
+    pub active: bool,
+    pub target_slot: usize,
+    pub guess: Option<DefectKind>,
+    pub submitted: bool,
+    pub correct: bool,
+    pub attempts: u32,
+    pub score: u32,
+    pub draft_kind: DefectKind,
+    pub draft_axial_mm: f32,
+    pub draft_depth_mm: f32,
+    pub draft_circ_mm: f32,
+    pub draft_length_mm: f32,
+    pub draft_size_mm: f32,
+    pub draft_reflectivity: f32,
+}
+
+impl Default for DefectChallenge {
+    fn default() -> Self {
+        Self {
+            role: TrainingRole::FreePractice,
+            active: false,
+            target_slot: 0,
+            guess: None,
+            submitted: false,
+            correct: false,
+            attempts: 0,
+            score: 0,
+            draft_kind: DefectKind::PlanarLof,
+            draft_axial_mm: 0.0,
+            draft_depth_mm: 9.0,
+            draft_circ_mm: 120.0,
+            draft_length_mm: 45.0,
+            draft_size_mm: 4.0,
+            draft_reflectivity: 0.9,
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SimState {
+    #[serde(default)]
+    pub theme: ThemeMode,
+    #[serde(default)]
+    pub advanced: AdvancedPhysics,
+    #[serde(default)]
+    pub paut: PautSettings,
     pub mode: SimMode,
     pub cal_block: CalBlock,
     /// V1 block options: flat 25mm thickness, open Ø50mm hole vs Perspex insert, or flipped bottom face
@@ -512,6 +867,8 @@ pub struct SimState {
     pub xt_menu_page: XtMenuPage,
     pub xt_active_param: XtActiveParam,
     pub auto_cal: AutoCalState,
+    #[serde(default)]
+    pub challenge: DefectChallenge,
 
     pub show_ut_set: bool,
     pub peak_memory: bool,
@@ -529,7 +886,7 @@ pub struct SimState {
     pub dac_points: Vec<DacPoint>,
 
     /// Gates
-    pub amp_gate: Gate,     // Gate 1 (Red)
+    pub amp_gate: Gate, // Gate 1 (Red)
     pub transit_gate: Gate, // Gate 2 (Cyan/Yellow)
     pub color_map_scheme: ColorMapScheme,
 
@@ -570,6 +927,9 @@ pub struct SimState {
     pub tky_scale: f32,
     pub tky_probe_t: f32,
 
+    #[serde(default = "default_session_generator")]
+    pub _generator: String,
+
     pub defects: Vec<Defect>,
     pub rast_marks: Vec<RastMark>,
     #[serde(skip)]
@@ -609,8 +969,11 @@ impl Default for SimState {
         let wt = sched.wall_thickness_mm(nps).unwrap_or(18.26);
 
         Self {
+            theme: ThemeMode::Dark,
+            advanced: AdvancedPhysics::default(),
+            paut: PautSettings::default(),
             mode: SimMode::Manual,
-            cal_block: CalBlock::V1,
+            cal_block: CalBlock::None,
             v1_flat_25mm: false,
             v1_perspex_insert: false, // Matches user's IIW Type 1 1018 Steel open-hole block by default!
             v1_flipped_bottom: false,
@@ -637,7 +1000,7 @@ impl Default for SimState {
             num_skips: 3,
 
             // On IIW V1 (300mm), x_local = +50.0 mm is x_block = 200.0 mm (R100 center)!
-            tx_x_mm: 50.0,
+            tx_x_mm: -35.0,
             rx_x_mm: 28.0,
             scan_pos_mm: 25.0,
 
@@ -665,6 +1028,7 @@ impl Default for SimState {
             xt_menu_page: XtMenuPage::Main,
             xt_active_param: XtActiveParam::Gain,
             auto_cal: AutoCalState::default(),
+            challenge: DefectChallenge::default(),
 
             show_ut_set: true,
             peak_memory: false,
@@ -681,8 +1045,8 @@ impl Default for SimState {
             dac_points: Vec::new(),
 
             amp_gate: Gate {
-                start_mm: 85.0,
-                width_mm: 45.0,
+                start_mm: 8.0,
+                width_mm: 105.0,
                 level_pct: 30.0,
                 enabled: true,
             },
@@ -728,11 +1092,13 @@ impl Default for SimState {
             tky_scale: 1.0,
             tky_probe_t: 0.45,
 
+            _generator: default_session_generator(),
+
             defects,
             rast_marks: Vec::new(),
             bscan_trace: Vec::new(),
             live_time_s: 0.0,
-            status_notice: "EPOCH XT Ready — Couplant: Ultragel II | Block: IIW Type 1 (1018 Steel). Calibrate Zero & Vel or explore Probes & Materials!".into(),
+            status_notice: "Probe mounted on pipe. Calibration required: choose probe, then run manual or Auto Cal before evaluating indications.".into(),
         }
     }
 }
@@ -741,8 +1107,11 @@ impl SimState {
     /// Material currently under the transducer (Calibration blocks have their own certified alloys!)
     pub fn active_material(&self) -> SpecMaterial {
         match self.cal_block {
-            CalBlock::None | CalBlock::Asme | CalBlock::CorrosionBlock => self.material,
-            CalBlock::V1 | CalBlock::StepWedge => SpecMaterial::CarbonSteel1018,
+            CalBlock::None
+            | CalBlock::Asme
+            | CalBlock::CorrosionBlock
+            | CalBlock::V1
+            | CalBlock::StepWedge => self.material,
             CalBlock::V2 => self.v2_material,
         }
     }
@@ -757,23 +1126,220 @@ impl SimState {
         if ang <= 0.01 {
             0.0
         } else {
-            (ang + self.fine_angle_offset_deg).clamp(5.0, 85.0)
+            let texture_bend = self.advanced.anisotropy_pct
+                * 0.055
+                * self.advanced.probe_skew_deg.to_radians().sin();
+            (ang + self.fine_angle_offset_deg + self.advanced.probe_tilt_deg + texture_bend)
+                .clamp(5.0, 85.0)
         }
     }
 
     /// True wave velocity (m/s) in the active material for the active wave mode (Longitudinal vs Shear)
     pub fn true_material_vel_ms(&self) -> f32 {
         let mat = self.active_material();
-        if self.is_compression_probe() {
+        let base = if self.is_compression_probe() {
             mat.v_long_ms()
         } else {
             mat.v_shear_ms()
-        }
+        };
+        // A compact steel/alloy temperature model for training. The coefficient is
+        // deliberately conservative and keeps the simulator stable over -20..250 C.
+        let temp_factor = 1.0 - 0.00045 * (self.advanced.temperature_c - 20.0);
+        let texture_factor = 1.0
+            + 0.0015
+                * self.advanced.anisotropy_pct
+                * (2.0 * self.advanced.probe_skew_deg.to_radians()).cos();
+        base * temp_factor.clamp(0.86, 1.04) * texture_factor.clamp(0.94, 1.06)
     }
 
     /// True physical round-trip delay inside wearplate / delay-line / wedge (µs)
     pub fn true_wedge_delay_us(&self) -> f32 {
-        self.wedge_shoe.true_wedge_delay_us()
+        let immersion_us = if self.advanced.immersion_enabled {
+            2000.0 * self.advanced.water_path_mm.max(0.0) / 1480.0
+        } else {
+            0.0
+        };
+        self.wedge_shoe.true_wedge_delay_us() + immersion_us
+    }
+
+    fn calibration_profile_matches(&self) -> bool {
+        self.auto_cal.calibrated_probe == Some(self.probe_id)
+            && self.auto_cal.calibrated_wedge == Some(self.wedge_shoe)
+            && self.auto_cal.calibrated_material == Some(self.material)
+            && self.auto_cal.calibrated_probe_mode == Some(self.probe_mode)
+            && self
+                .auto_cal
+                .calibrated_temperature_c
+                .is_some_and(|t| (t as f32 - self.advanced.temperature_c).abs() <= 5.0)
+            && self
+                .auto_cal
+                .calibrated_true_angle_deg
+                .is_some_and(|value| (value - self.true_beam_angle_deg()).abs() <= 0.25)
+            && self
+                .auto_cal
+                .calibrated_true_delay_us
+                .is_some_and(|value| (value - self.true_wedge_delay_us()).abs() <= 0.03)
+            && self
+                .auto_cal
+                .calibrated_true_velocity_ms
+                .is_some_and(|value| (value - self.true_material_vel_ms()).abs() <= 12.0)
+    }
+
+    pub fn calibration_is_valid(&self) -> bool {
+        let range_ok = if self.is_compression_probe() {
+            self.auto_cal.zero_probe_calibrated
+        } else {
+            self.auto_cal.shear_range_calibrated && self.auto_cal.angle_beam_verified
+        };
+        range_ok && self.calibration_profile_matches()
+    }
+
+    pub fn calibration_requirement(&self) -> &'static str {
+        if self.is_compression_probe() {
+            if self.probe_mode == ProbeMode::DualElement {
+                "Dual-element zero / V-path calibration"
+            } else {
+                "0° velocity and probe-zero calibration"
+            }
+        } else {
+            "Angle-beam index, refracted angle, range and wedge-delay calibration"
+        }
+    }
+
+    fn store_calibration_profile(&mut self, automatic: bool) {
+        self.auto_cal.calibrated_probe = Some(self.probe_id);
+        self.auto_cal.calibrated_wedge = Some(self.wedge_shoe);
+        self.auto_cal.calibrated_material = Some(self.material);
+        self.auto_cal.calibrated_probe_mode = Some(self.probe_mode);
+        self.auto_cal.calibrated_temperature_c = Some(self.advanced.temperature_c.round() as i16);
+        self.auto_cal.calibrated_true_angle_deg = Some(self.true_beam_angle_deg());
+        self.auto_cal.calibrated_true_delay_us = Some(self.true_wedge_delay_us());
+        self.auto_cal.calibrated_true_velocity_ms = Some(self.true_material_vel_ms());
+        self.auto_cal.automatic = automatic;
+    }
+
+    pub fn auto_calibrate_probe(&mut self) {
+        self.velocity_ms = self.true_material_vel_ms();
+        self.zero_offset_us = self.true_wedge_delay_us();
+        self.inst_angle_deg = self.true_beam_angle_deg();
+        self.inst_thickness_mm = self.wall_thickness_mm;
+        self.auto_cal.t1_captured_us = None;
+        self.auto_cal.t2_captured_us = None;
+        if self.is_compression_probe() {
+            self.auto_cal.zero_probe_calibrated = true;
+            self.auto_cal.shear_range_calibrated = false;
+            self.auto_cal.angle_index_verified = true;
+            self.auto_cal.angle_beam_verified = true;
+        } else {
+            self.auto_cal.zero_probe_calibrated = false;
+            self.auto_cal.shear_range_calibrated = true;
+            self.auto_cal.angle_index_verified = true;
+            self.auto_cal.angle_beam_verified = true;
+        }
+        self.store_calibration_profile(true);
+        self.status_notice = format!(
+            "AUTO CAL complete: {} | velocity {:.0} m/s | zero {:.3} µs | angle {:.1}°",
+            self.probe_id.label(),
+            self.velocity_ms,
+            self.zero_offset_us,
+            self.inst_angle_deg
+        );
+    }
+
+    pub fn auto_build_dac(&mut self) {
+        if !self.calibration_is_valid() {
+            self.auto_calibrate_probe();
+        }
+        let max_path = self.range_mm.max(60.0);
+        let first = if self.is_compression_probe() {
+            self.wall_thickness_mm.max(5.0)
+        } else {
+            (self.wall_thickness_mm / self.true_beam_angle_deg().to_radians().cos().max(0.15))
+                .max(12.0)
+        };
+        let mut paths = vec![first, first * 2.0, first * 3.0, first * 4.0];
+        paths.retain(|p| *p <= max_path * 0.95);
+        if paths.len() < 3 {
+            paths = vec![max_path * 0.20, max_path * 0.45, max_path * 0.75];
+        }
+        let attenuation =
+            self.active_material().atten_db_per_mm_4mhz() * (self.frequency_mhz / 4.0).powf(1.2);
+        let p0 = paths[0].max(1.0);
+        self.ref_gain_db = self.gain_db;
+        self.dac_points = paths
+            .into_iter()
+            .map(|path| {
+                let spread = (p0 / path.max(p0)).sqrt();
+                let loss_db = attenuation * (path - p0).max(0.0);
+                DacPoint {
+                    sound_path_mm: path,
+                    amp_pct: (80.0 * spread * 10.0_f32.powf(-loss_db / 20.0)).clamp(8.0, 80.0),
+                    ref_gain_db: self.ref_gain_db,
+                }
+            })
+            .collect();
+        self.dac_enabled = true;
+        self.dac_setup_mode = false;
+        self.auto_cal.dac_calibrated = true;
+        self.status_notice = format!(
+            "AUTO DAC complete: {} reference points at {:.1} dB reference gain",
+            self.dac_points.len(),
+            self.ref_gain_db
+        );
+    }
+
+    pub fn auto_calibrate_all(&mut self) {
+        self.auto_calibrate_probe();
+        self.auto_build_dac();
+    }
+
+    pub fn begin_manual_calibration(&mut self) {
+        self.mode = SimMode::Manual;
+        self.couplant = CouplantType::Ultragel;
+        self.auto_cal = if self.is_compression_probe() {
+            AutoCalState {
+                ref1_mm: 5.0,
+                ref2_mm: 25.0,
+                ..Default::default()
+            }
+        } else {
+            AutoCalState {
+                ref1_mm: 100.0,
+                ref2_mm: 200.0,
+                ..Default::default()
+            }
+        };
+        self.dac_enabled = false;
+        self.dac_points.clear();
+        self.velocity_ms = self.true_material_vel_ms() * 0.96;
+        self.zero_offset_us = 0.0;
+        self.xt_menu_page = XtMenuPage::Cal;
+        if self.is_compression_probe() {
+            self.cal_block = CalBlock::StepWedge;
+            self.tx_x_mm = -80.0;
+            self.range_mm = 50.0;
+            self.amp_gate = Gate {
+                start_mm: 2.5,
+                width_mm: 10.0,
+                level_pct: 30.0,
+                enabled: true,
+            };
+        } else {
+            self.cal_block = CalBlock::V1;
+            self.tx_x_mm = 42.0;
+            self.range_mm = 250.0;
+            self.amp_gate = Gate {
+                start_mm: 85.0,
+                width_mm: 45.0,
+                level_pct: 30.0,
+                enabled: true,
+            };
+        }
+        self.status_notice = format!(
+            "Manual calibration started for {} on {}. Capture S1 then S2 without changing gain.",
+            self.probe_id.label(),
+            self.material.short_label()
+        );
     }
 
     pub fn effective_angle_deg(&self) -> f32 {
@@ -876,11 +1442,18 @@ impl SimState {
     }
 
     pub fn unit_str(&self) -> &'static str {
-        if self.unit_imperial_inch { "in" } else { "mm" }
+        if self.unit_imperial_inch {
+            "in"
+        } else {
+            "mm"
+        }
     }
 
     pub fn dac_level_at(&self, sound_path_mm: f32) -> Option<f32> {
-        if !self.dac_enabled || self.dac_points.len() < 2 {
+        if !self.dac_enabled
+            || self.dac_points.len() < 2
+            || (self.cal_block == CalBlock::None && !self.calibration_is_valid())
+        {
             return None;
         }
         let pts = &self.dac_points;
@@ -922,7 +1495,10 @@ impl SimState {
                     self.auto_cal.zero_probe_calibrated = true;
                 } else {
                     self.auto_cal.shear_range_calibrated = true;
+                    self.auto_cal.angle_beam_verified = true;
+                    self.auto_cal.angle_index_verified = true;
                 }
+                self.store_calibration_profile(false);
                 self.status_notice = format!(
                     "EPOCH XT 2-PT CAL COMPLETE! Vel = {:.0} m/s, Zero = {:.3} µs (S1={:.1}mm, S2={:.1}mm)",
                     v_cal, z_cal, s1, s2
@@ -954,10 +1530,14 @@ impl SimState {
             ),
             DefectKind::SlagInclusion => (vec![([1.8, wt * 0.48], [3.5, wt * 0.58])], 3.2, 50.0),
             DefectKind::Lamination => (vec![([22.0, wt * 0.50], [52.0, wt * 0.50])], 30.0, 120.0),
-            DefectKind::SideDrilledHole => (vec![([25.0, wt * 0.50], [25.5, wt * 0.50])], 2.5, 90.0),
+            DefectKind::SideDrilledHole => {
+                (vec![([25.0, wt * 0.50], [25.5, wt * 0.50])], 2.5, 90.0)
+            }
             DefectKind::FlatBottomHole => (vec![([-35.0, wt * 0.65], [-35.0, wt])], 4.0, 20.0),
             DefectKind::CorrosionPitting => (vec![([32.0, wt * 0.68], [44.0, wt])], 4.2, 95.0),
-            DefectKind::GeneralWallLoss => (vec![([-58.0, wt * 0.62], [-22.0, wt])], wt * 0.38, 130.0),
+            DefectKind::GeneralWallLoss => {
+                (vec![([-58.0, wt * 0.62], [-22.0, wt])], wt * 0.38, 130.0)
+            }
         };
         self.defects[idx] = Defect {
             id: (idx + 1) as u8,
@@ -977,6 +1557,120 @@ impl SimState {
         );
     }
 
+    pub fn plant_instructor_defect(&mut self) {
+        let slot = self
+            .challenge
+            .target_slot
+            .min(self.defects.len().saturating_sub(1));
+        let kind = self.challenge.draft_kind;
+        let wt = self.wall_thickness_mm.max(3.0);
+        let x = self.challenge.draft_axial_mm.clamp(-120.0, 120.0);
+        let z = self.challenge.draft_depth_mm.clamp(0.5, wt - 0.3);
+        let size = self.challenge.draft_size_mm.clamp(0.5, wt * 0.9);
+        let segments = match kind {
+            DefectKind::PlanarLof => vec![(
+                [x - size * 0.35, (z - size * 0.45).max(0.4)],
+                [x + size * 0.35, (z + size * 0.45).min(wt)],
+            )],
+            DefectKind::RootIncompletePen => vec![([x, (wt - size).max(0.5)], [x, wt])],
+            DefectKind::RootCrack => vec![(
+                [x - size * 0.18, (wt - size).max(0.5)],
+                [x + size * 0.08, wt],
+            )],
+            DefectKind::ToeCrack => vec![([x, 0.0], [x - size * 0.30, size.min(wt)])],
+            DefectKind::VolumetricPorosity => vec![
+                (
+                    [x - size * 0.45, z - size * 0.12],
+                    [x - size * 0.10, z + size * 0.10],
+                ),
+                (
+                    [x + size * 0.05, z - size * 0.18],
+                    [x + size * 0.38, z + size * 0.14],
+                ),
+                (
+                    [x - size * 0.12, z + size * 0.18],
+                    [x + size * 0.12, z + size * 0.36],
+                ),
+            ],
+            DefectKind::SlagInclusion => vec![(
+                [x - size * 0.60, z - size * 0.16],
+                [x + size * 0.60, z + size * 0.16],
+            )],
+            DefectKind::Lamination => vec![([x - size, z], [x + size, z])],
+            DefectKind::SideDrilledHole => vec![([x, z], [x + 0.2, z])],
+            DefectKind::FlatBottomHole => vec![([x, z], [x, (z + size * 0.4).min(wt)])],
+            DefectKind::CorrosionPitting => {
+                vec![([x - size * 0.5, (wt - size).max(0.5)], [x + size * 0.5, wt])]
+            }
+            DefectKind::GeneralWallLoss => vec![(
+                [
+                    x - self.challenge.draft_length_mm * 0.5,
+                    (wt - size).max(0.5),
+                ],
+                [x + self.challenge.draft_length_mm * 0.5, wt],
+            )],
+        };
+        self.defects[slot] = Defect {
+            id: (slot + 1) as u8,
+            enabled: true,
+            kind,
+            segments,
+            size_mm: size,
+            circ_start_mm: self
+                .challenge
+                .draft_circ_mm
+                .rem_euclid(self.pipe_circumference_mm()),
+            circ_length_mm: self
+                .challenge
+                .draft_length_mm
+                .clamp(2.0, self.pipe_circumference_mm()),
+            reflectivity: self.challenge.draft_reflectivity.clamp(0.1, 1.3),
+        };
+        self.selected_defect_slot = slot;
+        self.challenge.active = false;
+        self.challenge.submitted = false;
+        self.challenge.guess = None;
+        self.hide_defects = false;
+        self.status_notice = format!(
+            "Instructor planted Slot #{} ({}) at axial {:.1} mm / depth {:.1} mm",
+            slot + 1,
+            kind.label(),
+            x,
+            z
+        );
+    }
+
+    pub fn start_blind_challenge(&mut self) {
+        self.challenge.role = TrainingRole::Student;
+        self.challenge.active = true;
+        self.challenge.submitted = false;
+        self.challenge.correct = false;
+        self.challenge.guess = None;
+        self.hide_defects = true;
+        self.cal_block = CalBlock::None;
+        self.mode = SimMode::Manual;
+        self.status_notice =
+            "Blind defect challenge active: scan the full pipe, peak the indication, then submit your diagnosis."
+                .into();
+    }
+
+    pub fn submit_defect_guess(&mut self) {
+        let slot = self
+            .challenge
+            .target_slot
+            .min(self.defects.len().saturating_sub(1));
+        let answer = self.defects.get(slot).filter(|d| d.enabled).map(|d| d.kind);
+        self.challenge.attempts += 1;
+        self.challenge.correct = self.challenge.guess.is_some() && self.challenge.guess == answer;
+        self.challenge.submitted = true;
+        if self.challenge.correct {
+            self.challenge.score += 1;
+            self.status_notice = "Correct diagnosis. Defect location and geometry unlocked.".into();
+        } else {
+            self.status_notice = "Diagnosis not correct yet. Re-scan from both directions and compare echo dynamics.".into();
+        }
+    }
+
     pub fn setup_training_stage(&mut self, stage: u8) {
         self.mode = SimMode::Manual;
         self.couplant = CouplantType::Ultragel;
@@ -985,6 +1679,7 @@ impl SimState {
         match stage {
             1 => {
                 self.cal_block = CalBlock::StepWedge;
+                self.material = SpecMaterial::CarbonSteel1018;
                 self.apply_probe_preset(ProbeCatalogId::OlympusA109S);
                 self.tx_x_mm = -80.0; // 5 mm step
                 self.range_mm = 50.0;
@@ -1008,6 +1703,7 @@ impl SimState {
             }
             2 => {
                 self.cal_block = CalBlock::V1;
+                self.material = SpecMaterial::CarbonSteel1018;
                 self.v1_flat_25mm = false;
                 self.v1_flipped_bottom = false;
                 self.apply_probe_preset(ProbeCatalogId::OlympusA540S_60);
@@ -1078,6 +1774,10 @@ impl SimState {
                 self.dac_setup_mode = true;
                 self.dac_enabled = true;
                 self.tcg_enabled = false;
+                self.auto_cal.shear_range_calibrated = true;
+                self.auto_cal.angle_index_verified = true;
+                self.auto_cal.angle_beam_verified = true;
+                self.store_calibration_profile(false);
                 self.xt_menu_page = XtMenuPage::MeasSetup;
                 self.status_notice = "Lab 4 (ASME DAC): Peak 1/4T SDH to 80% FSH -> F2 (Add Pt), keep Gain fixed & capture 1/2T & 3/4T -> F5 (Finish DAC)!".into();
             }
@@ -1109,6 +1809,10 @@ impl SimState {
                     level_pct: 22.0,
                     enabled: true,
                 };
+                self.auto_cal.zero_probe_calibrated = true;
+                self.auto_cal.angle_index_verified = true;
+                self.auto_cal.angle_beam_verified = true;
+                self.store_calibration_profile(false);
                 self.xt_menu_page = XtMenuPage::Main;
                 self.status_notice = "Lab 5 (UT Thickness & Corrosion): Scan D790 Dual probe across steps, FBH pits & erosion wall loss with live B-Scan!".into();
             }
@@ -1127,13 +1831,34 @@ impl SimState {
                 self.gain_db = 44.0;
                 self.ref_gain_db = 42.0;
                 self.dac_points = vec![
-                    DacPoint { sound_path_mm: 10.5, amp_pct: 82.0, ref_gain_db: 42.0 },
-                    DacPoint { sound_path_mm: 22.0, amp_pct: 58.0, ref_gain_db: 42.0 },
-                    DacPoint { sound_path_mm: 42.0, amp_pct: 36.0, ref_gain_db: 42.0 },
-                    DacPoint { sound_path_mm: 72.0, amp_pct: 21.0, ref_gain_db: 42.0 },
+                    DacPoint {
+                        sound_path_mm: 10.5,
+                        amp_pct: 82.0,
+                        ref_gain_db: 42.0,
+                    },
+                    DacPoint {
+                        sound_path_mm: 22.0,
+                        amp_pct: 58.0,
+                        ref_gain_db: 42.0,
+                    },
+                    DacPoint {
+                        sound_path_mm: 42.0,
+                        amp_pct: 36.0,
+                        ref_gain_db: 42.0,
+                    },
+                    DacPoint {
+                        sound_path_mm: 72.0,
+                        amp_pct: 21.0,
+                        ref_gain_db: 42.0,
+                    },
                 ];
                 self.dac_enabled = true;
                 self.dac_setup_mode = false;
+                self.auto_cal.shear_range_calibrated = true;
+                self.auto_cal.angle_index_verified = true;
+                self.auto_cal.angle_beam_verified = true;
+                self.auto_cal.dac_calibrated = true;
+                self.store_calibration_profile(false);
                 self.amp_gate = Gate {
                     start_mm: 10.0,
                     width_mm: 32.0,
@@ -1142,6 +1867,47 @@ impl SimState {
                 };
                 self.xt_menu_page = XtMenuPage::Main;
                 self.status_notice = "Lab 6 (3D Weld Inspection): Calibrated 60° Shear probe evaluating Sidewall LOF indication against ASME DAC!".into();
+            }
+            7 => {
+                self.mode = SimMode::Paut;
+                self.cal_block = CalBlock::None;
+                self.specimen_3d = Specimen3D::PipeWeld;
+                self.material = SpecMaterial::CarbonSteel1018;
+                self.apply_probe_preset(ProbeCatalogId::OlympusA540S_60);
+                self.velocity_ms = self.true_material_vel_ms();
+                self.zero_offset_us = self.true_wedge_delay_us();
+                self.range_mm = 100.0;
+                self.gain_db = 36.0;
+                self.show_ut_set = false;
+                self.left_drawer = LeftDrawerTab::AdvancedPhysics;
+                self.paut = PautSettings::default();
+                self.paut.scan_cursor_mm = 25.0;
+                self.paut.index_cursor_mm = -11.2;
+                self.tx_x_mm = -11.2;
+                self.scan_pos_mm = 25.0;
+                self.amp_gate = Gate {
+                    start_mm: 5.0,
+                    width_mm: 60.0,
+                    level_pct: 20.0,
+                    enabled: true,
+                };
+                self.status_notice =
+                    "PAUT Lab: OmniScan X3-style sectorial scan with synchronized A/B/C/S views"
+                        .into();
+            }
+            8 => {
+                self.mode = SimMode::Manual;
+                self.cal_block = CalBlock::None;
+                self.specimen_3d = Specimen3D::PipeWeld;
+                self.show_ut_set = true;
+                self.left_drawer = LeftDrawerTab::Instructor;
+                self.challenge.role = TrainingRole::Instructor;
+                self.challenge.active = false;
+                self.challenge.submitted = false;
+                self.hide_defects = false;
+                self.status_notice =
+                    "Instructor workspace: configure pipeline geometry and plant a blind defect."
+                        .into();
             }
             _ => {}
         }
@@ -1184,6 +1950,23 @@ impl SimState {
             let mut segs = vec![([x_pos, y1], [x_pos + dx, (y1 + h).min(wt - 0.4)])];
             if kind == DefectKind::VolumetricPorosity {
                 segs.push(([x_pos - 1.4, y1 + 1.0], [x_pos + 1.4, y1 + 2.2]));
+            }
+            if self.advanced.irregular_flaws
+                && matches!(kind, DefectKind::PlanarLof | DefectKind::RootCrack)
+            {
+                let trunk_end = segs[0].1;
+                let branch_y = (trunk_end[1] - 0.6).max(y1 + 0.5);
+                segs.push((
+                    [trunk_end[0] - 0.2, branch_y],
+                    [
+                        trunk_end[0] + 2.0 + next_f() * 2.0,
+                        (branch_y + 1.8).min(wt - 0.3),
+                    ],
+                ));
+                segs.push((
+                    [x_pos, y1],
+                    [x_pos - 1.5 - next_f(), (y1 + 1.4).min(wt - 0.3)],
+                ));
             }
             self.defects[i] = Defect {
                 id: (i + 1) as u8,

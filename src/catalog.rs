@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: LicenseRef-UTStudio-NC-SA
+// Copyright (c) 2026 dead14 (https://github.com/dead14/ut-ndt-studio)
+// Required Notice: 100% Free Non-Commercial Software by @dead14. Selling, rebranding,
+// closed-source redistribution, or removing attribution is strictly prohibited. See LICENSE.
+
 use eframe::egui::Color32;
 use serde::{Deserialize, Serialize};
 
@@ -364,16 +369,16 @@ impl WedgeShoe {
 #[allow(non_camel_case_types)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProbeCatalogId {
-    OlympusA109S,      // 5.0 MHz, Ø12.7 mm Contact 0°
-    OlympusA106S,      // 2.25 MHz, Ø12.7 mm Contact 0°
-    OlympusV103,       // 1.0 MHz, Ø25.4 mm Large Contact 0°
-    OlympusV202Delay,  // 10.0 MHz, Ø6.35 mm Precision Delay Line
-    OlympusD790Dual,   // 5.0 MHz, Ø11.0 mm Dual-Element Corrosion/Thickness
-    OlympusA540S_45,   // 4.0 MHz, Ø10.0 mm + ABWM-45° Rexolite
-    OlympusA540S_60,   // 4.0 MHz, Ø10.0 mm + ABWM-60° Rexolite
-    OlympusA540S_70,   // 4.0 MHz, Ø10.0 mm + ABWM-70° Rexolite
-    OlympusA550SMini,  // 5.0 MHz, Ø6.35 mm Miniature + ABWS-60°
-    OlympusA430SAws,   // 2.25 MHz, 16x16 mm AWS Weld + ABWM-60°
+    OlympusA109S,     // 5.0 MHz, Ø12.7 mm Contact 0°
+    OlympusA106S,     // 2.25 MHz, Ø12.7 mm Contact 0°
+    OlympusV103,      // 1.0 MHz, Ø25.4 mm Large Contact 0°
+    OlympusV202Delay, // 10.0 MHz, Ø6.35 mm Precision Delay Line
+    OlympusD790Dual,  // 5.0 MHz, Ø11.0 mm Dual-Element Corrosion/Thickness
+    OlympusA540S_45,  // 4.0 MHz, Ø10.0 mm + ABWM-45° Rexolite
+    OlympusA540S_60,  // 4.0 MHz, Ø10.0 mm + ABWM-60° Rexolite
+    OlympusA540S_70,  // 4.0 MHz, Ø10.0 mm + ABWM-70° Rexolite
+    OlympusA550SMini, // 5.0 MHz, Ø6.35 mm Miniature + ABWS-60°
+    OlympusA430SAws,  // 2.25 MHz, 16x16 mm AWS Weld + ABWM-60°
     CustomProbe,
 }
 

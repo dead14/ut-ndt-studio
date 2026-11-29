@@ -1,0 +1,26 @@
+UTX — 3D Ultrasonic NDT & EPOCH XT Workstation
+Version 2.1.0 Stable
+
+Copyright (c) 2026 dead14
+Official repository: https://github.com/dead14/ut-ndt-studio
+
+AUTHORSHIP NOTICE
+UTX is created and maintained by dead14. Copies and modified distributions
+must retain the copyright, repository link, LICENSE, NOTICE, and the required
+in-application attribution described by the project license.
+
+LICENSE STATUS
+UTX is source-available under the custom LicenseRef-UTStudio-NC-SA license in
+LICENSE. It is free of charge for the permitted non-commercial educational and
+research uses. It is not OSI-approved Open Source because commercial use is
+restricted. Commercial licensing requires prior written permission from the
+copyright holder.
+
+SAFETY NOTICE
+UTX is an educational simulation. It is not a certified NDT instrument and
+must not be used as the sole basis for acceptance, rejection, fitness-for-
+service, or any safety-critical field inspection decision.
+
+THIRD-PARTY SOFTWARE
+Third-party components retain their respective licenses. See
+THIRD_PARTY_NOTICES.md and Cargo.lock.

@@ -52,6 +52,8 @@ pub struct UtApp {
     pub show_specimen_window: bool,
     #[cfg(target_os = "android")]
     pub mobile_tab: u8,
+    #[cfg(target_os = "android")]
+    pub mobile_visual_2d: bool,
 }
 
 impl UtApp {
@@ -78,6 +80,8 @@ impl UtApp {
             show_specimen_window: false,
             #[cfg(target_os = "android")]
             mobile_tab: 0,
+            #[cfg(target_os = "android")]
+            mobile_visual_2d: false,
         }
     }
 
@@ -3530,6 +3534,55 @@ impl UtApp {
 
 #[cfg(target_os = "android")]
 impl UtApp {
+    fn draw_mobile_ascan(&mut self, ui: &mut egui::Ui, sim_frame: &SimFrame) {
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("A-SCAN LANGSUNG").strong());
+        let width = ui.available_width().max(240.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 240.0), Sense::hover());
+        let painter = ui.painter();
+        painter.rect_filled(rect, 8.0, Color32::from_rgb(10, 24, 20));
+        for n in 1..10 {
+            let x = rect.left() + rect.width() * n as f32 / 10.0;
+            painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0, Color32::from_rgb(28, 55, 44)));
+        }
+        for n in 1..5 {
+            let y = rect.top() + rect.height() * n as f32 / 5.0;
+            painter.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0, Color32::from_rgb(28, 55, 44)));
+        }
+        let gate = self.state.amp_gate;
+        if gate.enabled {
+            let x0 = rect.left() + rect.width() * (gate.start_mm / self.state.range_mm.max(1.0)).clamp(0.0, 1.0);
+            let x1 = rect.left() + rect.width() * ((gate.start_mm + gate.width_mm) / self.state.range_mm.max(1.0)).clamp(0.0, 1.0);
+            let gy = rect.bottom() - rect.height() * (gate.level_pct / 100.0).clamp(0.0, 1.0);
+            painter.line_segment([Pos2::new(x0, gy), Pos2::new(x1, gy)], Stroke::new(2.0, Color32::from_rgb(245, 104, 95)));
+        }
+        let count = sim_frame.waveform.len();
+        if count > 1 {
+            let points: Vec<Pos2> = sim_frame.waveform.iter().enumerate().map(|(i, sample)| {
+                let x = rect.left() + rect.width() * i as f32 / (count - 1) as f32;
+                let value = (*sample / 100.0).clamp(-1.0, 1.0);
+                let y = if sim_frame.is_rf { rect.center().y - value * rect.height() * 0.46 } else { rect.bottom() - value.max(0.0) * rect.height() * 0.9 };
+                Pos2::new(x, y)
+            }).collect();
+            painter.add(egui::Shape::line(points, Stroke::new(1.8, Color32::from_rgb(103, 238, 143))));
+        }
+        ui.add_space(12.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("Gate A: {:.0}%", sim_frame.amp_gate_peak_pct));
+            ui.separator();
+            ui.label(format!("Lintasan: {:.1} mm", sim_frame.amp_gate_path_mm));
+            ui.separator();
+            ui.label(format!("Kedalaman: {:.1} mm", sim_frame.amp_gate_depth_mm));
+        });
+        ui.add_space(8.0);
+        ui.label("Gain");
+        if ui.add(egui::Slider::new(&mut self.state.gain_db, 0.0..=110.0).suffix(" dB")).changed() { self.mark_dirty(); }
+        ui.label("Rentang");
+        if ui.add(egui::Slider::new(&mut self.state.range_mm, 10.0..=500.0).suffix(" mm")).changed() { self.mark_dirty(); }
+        ui.label("Posisi probe");
+        if ui.add(egui::Slider::new(&mut self.state.tx_x_mm, -150.0..=150.0).suffix(" mm")).changed() { self.mark_dirty(); }
+    }
+
     fn draw_mobile(&mut self, ctx: &egui::Context, sim_frame: &SimFrame) {
         egui::TopBottomPanel::top("mobile_header")
             .exact_height(58.0)
@@ -3562,6 +3615,7 @@ impl UtApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             match self.mobile_tab {
                 0 => {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.horizontal(|ui| {
                         egui::ComboBox::from_id_salt("mobile_scan_mode")
                             .selected_text(format!("{:?}", self.state.mode))
@@ -3592,8 +3646,18 @@ impl UtApp {
                             if draw_omniscan_workspace(ui, &mut self.state, &self.cached_paut) { self.mark_dirty(); }
                         });
                     } else {
-                        self.draw_center_viewport(ui, sim_frame);
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut self.mobile_visual_2d, false, "A-Scan");
+                            ui.selectable_value(&mut self.mobile_visual_2d, true, "Penampang 2D");
+                        });
+                        if self.mobile_visual_2d {
+                            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 320.0), Sense::drag());
+                            self.draw_2d_engineering_workspace(ui, rect, sim_frame, true);
+                        } else {
+                            self.draw_mobile_ascan(ui, sim_frame);
+                        }
                     }
+                    });
                 }
                 1 => {
                     egui::ScrollArea::both().show(ui, |ui| {

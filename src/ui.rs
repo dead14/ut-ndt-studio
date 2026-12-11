@@ -3563,6 +3563,23 @@ impl UtApp {
             match self.mobile_tab {
                 0 => {
                     ui.horizontal(|ui| {
+                        egui::ComboBox::from_id_salt("mobile_scan_mode")
+                            .selected_text(format!("{:?}", self.state.mode))
+                            .show_ui(ui, |ui| {
+                                for (mode, label) in [
+                                    (SimMode::Manual, "Manual"),
+                                    (SimMode::Corrosion, "Korosi"),
+                                    (SimMode::Tofd, "TOFD"),
+                                    (SimMode::Strip, "B-Scan"),
+                                    (SimMode::Paut, "PAUT"),
+                                    (SimMode::Rast, "Raster"),
+                                    (SimMode::Tky, "TKY"),
+                                ] {
+                                    if ui.selectable_value(&mut self.state.mode, mode, label).changed() {
+                                        self.mark_dirty();
+                                    }
+                                }
+                            });
                         if ui.button("Kalibrasi otomatis").clicked() {
                             self.state.auto_calibrate_probe();
                             self.mark_dirty();

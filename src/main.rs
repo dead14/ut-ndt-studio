@@ -109,10 +109,7 @@ fn android_main(android_app: android_activity::AndroidApp) {
     if let Err(error) = eframe::run_native(
         APP_NAME,
         options,
-        Box::new(|cc| {
-            cc.egui_ctx.set_pixels_per_point(1.0);
-            Ok(Box::new(UtApp::new(None)))
-        }),
+        Box::new(|_cc| Ok(Box::new(UtApp::new(None)))),
     ) {
         eprintln!("UTX Android startup failed: {error}");
     }

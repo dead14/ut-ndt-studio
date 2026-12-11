@@ -3600,7 +3600,7 @@ impl UtApp {
             });
 
         egui::TopBottomPanel::bottom("mobile_navigation")
-            .exact_height(70.0)
+            .exact_height(112.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let width = (ui.available_width() - 16.0) / 3.0;

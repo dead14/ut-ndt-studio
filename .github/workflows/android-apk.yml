@@ -47,11 +47,11 @@ jobs:
             adb shell pidof com.dead14.utx
             adb shell screencap -p /sdcard/utx.png
             adb pull /sdcard/utx.png utx-android.png
-            adb shell input tap 160 600
+            adb shell input tap 160 555
             sleep 2
             adb shell screencap -p /sdcard/utx-alat.png
             adb pull /sdcard/utx-alat.png utx-alat.png
-            adb shell input tap 270 600
+            adb shell input tap 270 555
             sleep 2
             adb shell screencap -p /sdcard/utx-pengaturan.png
             adb pull /sdcard/utx-pengaturan.png utx-pengaturan.png

@@ -31,3 +31,25 @@ jobs:
           name: UTX-Android-APK
           path: target/release/apk/UTX-Android.apk
           if-no-files-found: error
+      - name: Allow hardware acceleration
+        run: sudo chmod 666 /dev/kvm
+      - name: Install and launch on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install target/release/apk/UTX-Android.apk
+            adb shell monkey -p com.dead14.utx 1
+            sleep 15
+            adb shell pidof com.dead14.utx
+            adb shell screencap -p /sdcard/utx.png
+            adb pull /sdcard/utx.png utx-android.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: UTX-Android-emulator-screenshot
+          path: utx-android.png
+          if-no-files-found: ignore

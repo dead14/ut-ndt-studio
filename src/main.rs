@@ -17,6 +17,19 @@ mod physics;
 mod ui;
 mod viewer3d;
 
+#[cfg(target_os = "android")]
+mod rfd {
+    use std::path::PathBuf;
+    pub struct FileDialog;
+    impl FileDialog {
+        pub fn new() -> Self { Self }
+        pub fn add_filter(self, _name: &str, _extensions: &[&str]) -> Self { self }
+        pub fn set_file_name(self, _name: &str) -> Self { self }
+        pub fn save_file(self) -> Option<PathBuf> { None }
+        pub fn pick_file(self) -> Option<PathBuf> { None }
+    }
+}
+
 use branding::{build_app_icon, APP_NAME, WINDOW_TITLE};
 use eframe::egui;
 use std::path::PathBuf;
@@ -44,6 +57,7 @@ fn parse_cli_args() -> (Option<PathBuf>, Option<u8>, bool) {
     (shot, lab, light)
 }
 
+#[cfg(not(target_os = "android"))]
 fn main() -> eframe::Result<()> {
     let (screenshot_path, initial_lab, light_theme) = parse_cli_args();
     let is_screenshot = screenshot_path.is_some();
@@ -82,4 +96,24 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+fn android_main(android_app: android_activity::AndroidApp) {
+    let options = eframe::NativeOptions {
+        android_app: Some(android_app),
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
+    if let Err(error) = eframe::run_native(
+        APP_NAME,
+        options,
+        Box::new(|cc| {
+            cc.egui_ctx.set_pixels_per_point(1.0);
+            Ok(Box::new(UtApp::new(None)))
+        }),
+    ) {
+        eprintln!("UTX Android startup failed: {error}");
+    }
 }

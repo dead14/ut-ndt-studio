@@ -171,7 +171,15 @@ impl Scene3D {
             n_shade.dot(half_key).max(0.0).powf(11.0) * 30.0
         };
 
-        let shade = (0.28 + 0.66 * ndl_key + 0.24 * ndl_fill + rim).clamp(0.22, 1.25);
+        let surface_grain = if metallic {
+            let center = v0.add(v1).add(v2).add(v3).scale(0.25);
+            0.97 + 0.025 * (center.x * 0.53 + center.y * 0.17).sin()
+                + 0.015 * (center.z * 0.71 - center.x * 0.13).sin()
+        } else {
+            1.0
+        };
+        let shade =
+            ((0.28 + 0.66 * ndl_key + 0.24 * ndl_fill + rim) * surface_grain).clamp(0.22, 1.25);
 
         let r = (base.r() as f32 * shade + spec).clamp(0.0, 255.0) as u8;
         let g = (base.g() as f32 * shade + spec).clamp(0.0, 255.0) as u8;
@@ -1003,10 +1011,10 @@ pub fn draw_3d_viewport(
     // Sleek floating HUD camera pill bar at top of 3D viewport
     let hud_rect = Rect::from_min_size(
         Pos2::new(rect.left() + 10.0, rect.top() + 8.0),
-        egui::vec2(rect.width() - 20.0, 26.0),
+        egui::vec2(rect.width() - 20.0, 54.0),
     );
     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(hud_rect), |ui| {
-        ui.horizontal(|ui| {
+        ui.vertical(|ui| {
             let badge_txt = if state.cal_block != CalBlock::None {
                 format!(
                     "{} • {}",
@@ -1037,7 +1045,7 @@ pub fn draw_3d_viewport(
                     );
                 });
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.horizontal(|ui| {
                 ui.spacing_mut().slider_width = 64.0;
                 if ui.small_button("Reset").clicked() {
                     state.cam_yaw_deg = -24.0;
@@ -1185,8 +1193,8 @@ fn build_pipe_3d(
     let seg_a = 48;
     let axial_cuts: Vec<f32> = if has_weld {
         vec![
-            -half_len, -155.0, -90.0, -35.0, -17.0, -11.0, -6.5, 0.0, 6.5, 11.0, 17.0, 35.0, 90.0,
-            155.0, half_len,
+            -half_len, -155.0, -90.0, -35.0, -20.0, -17.0, -14.0, -11.0, -9.0, -7.0, -5.0, -3.0,
+            -1.0, 1.0, 3.0, 5.0, 7.0, 9.0, 11.0, 14.0, 17.0, 20.0, 35.0, 90.0, 155.0, half_len,
         ]
     } else {
         vec![-half_len, -145.0, -72.0, 0.0, 72.0, 145.0, half_len]
@@ -1198,7 +1206,7 @@ fn build_pipe_3d(
         }
         let ax = x.abs();
         if ax < 11.0 {
-            4.6 * (1.0 - (ax / 11.0).powi(2))
+            4.6 * (1.0 - (ax / 11.0).powi(2)).powi(2)
         } else {
             0.0
         }
@@ -1238,18 +1246,31 @@ fn build_pipe_3d(
             let n_out = V3::new(0.0, amid.cos(), -amid.sin()).norm();
 
             let base_col = if is_weld {
-                let rip = 0.94 + 0.08 * (amid * 18.0).sin();
+                let bead = (xmid * 1.65 + amid * 1.3).sin();
+                let brushed = (amid * 49.0 + xmid * 0.4).sin();
+                let rip = 0.91 + 0.075 * bead + 0.035 * brushed;
                 Color32::from_rgb(
                     (weld_col.r() as f32 * rip).clamp(0.0, 255.0) as u8,
                     (weld_col.g() as f32 * rip).clamp(0.0, 255.0) as u8,
                     (weld_col.b() as f32 * rip).clamp(0.0, 255.0) as u8,
                 )
+            } else if is_haz {
+                let heat = (xmid.abs() - 11.0) / 6.5;
+                let temper = (1.0 - heat).clamp(0.0, 1.0);
+                Color32::from_rgb(
+                    (haz_col.r() as f32 * (1.0 - temper) + 96.0 * temper) as u8,
+                    (haz_col.g() as f32 * (1.0 - temper) + 106.0 * temper) as u8,
+                    (haz_col.b() as f32 * (1.0 - temper) + 118.0 * temper) as u8,
+                )
             } else if has_coating {
                 coat_tint
-            } else if is_haz {
-                haz_col
             } else {
-                steel_out
+                let brushed = 0.94 + 0.04 * (amid * 41.0 + xmid * 0.07).sin();
+                Color32::from_rgb(
+                    (steel_out.r() as f32 * brushed) as u8,
+                    (steel_out.g() as f32 * brushed) as u8,
+                    (steel_out.b() as f32 * brushed) as u8,
+                )
             };
             let quad_alpha = if is_weld {
                 (alpha + 0.22).min(1.0)

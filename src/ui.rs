@@ -18,16 +18,18 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 use std::time::Duration;
+#[cfg(target_os = "android")]
+use crate::rfd;
 
-// Adobe Spectrum / Substance 3D Dark Carbon Palette
-const STUDIO_CANVAS: Color32 = Color32::from_rgb(19, 21, 25);
-const STUDIO_PANEL: Color32 = Color32::from_rgb(28, 31, 37);
-const STUDIO_CARD: Color32 = Color32::from_rgb(36, 40, 48);
-const STUDIO_HEADER: Color32 = Color32::from_rgb(23, 25, 30);
-const STUDIO_BORDER: Color32 = Color32::from_rgb(51, 56, 68);
-const STUDIO_ACCENT: Color32 = Color32::from_rgb(38, 128, 235);
-const STUDIO_TEXT: Color32 = Color32::from_rgb(232, 236, 242);
-const STUDIO_MUTED: Color32 = Color32::from_rgb(148, 156, 170);
+// Native egui translation of Arc's neutral product surfaces.
+const STUDIO_CANVAS: Color32 = Color32::from_rgb(17, 19, 22);
+const STUDIO_PANEL: Color32 = Color32::from_rgb(24, 26, 30);
+const STUDIO_CARD: Color32 = Color32::from_rgb(29, 32, 37);
+const STUDIO_HEADER: Color32 = Color32::from_rgb(20, 22, 26);
+const STUDIO_BORDER: Color32 = Color32::from_rgb(50, 54, 61);
+const STUDIO_ACCENT: Color32 = Color32::from_rgb(90, 143, 208);
+const STUDIO_TEXT: Color32 = Color32::from_rgb(236, 239, 243);
+const STUDIO_MUTED: Color32 = Color32::from_rgb(160, 168, 178);
 
 const STEEL_2D: Color32 = Color32::from_rgb(122, 132, 144);
 const WELD_2D: Color32 = Color32::from_rgb(162, 170, 182);
@@ -47,11 +49,15 @@ pub struct UtApp {
     pub screenshot_frames: u32,
     pub screenshot_requested: bool,
     pub manual_screenshot_path: Option<std::path::PathBuf>,
+    pub show_specimen_window: bool,
+    #[cfg(target_os = "android")]
+    pub mobile_tab: u8,
 }
 
 impl UtApp {
     pub fn new(screenshot_target: Option<std::path::PathBuf>) -> Self {
-        let state = SimState::default();
+        let mut state = SimState::default();
+        state.left_drawer = LeftDrawerTab::None;
         let cached_strip = compute_strip_scan(&state, 160);
         let cached_tofd = compute_tofd_scan(&state, 120, 96);
         let cached_paut = compute_paut_frame(&state);
@@ -69,6 +75,9 @@ impl UtApp {
             screenshot_frames: 0,
             screenshot_requested: false,
             manual_screenshot_path: None,
+            show_specimen_window: false,
+            #[cfg(target_os = "android")]
+            mobile_tab: 0,
         }
     }
 
@@ -94,8 +103,8 @@ impl UtApp {
 
     fn apply_studio_theme(ctx: &egui::Context, theme: ThemeMode) {
         let mut style = (*ctx.style()).clone();
-        style.spacing.item_spacing = Vec2::new(6.0, 5.0);
-        style.spacing.button_padding = Vec2::new(8.0, 4.0);
+        style.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        style.spacing.button_padding = Vec2::new(10.0, 7.0);
         style.spacing.slider_width = 108.0;
         style.spacing.scroll = egui::style::ScrollStyle::floating();
 
@@ -105,12 +114,12 @@ impl UtApp {
             egui::Visuals::dark()
         };
         visuals.override_text_color = Some(if theme == ThemeMode::Light {
-            Color32::from_rgb(37, 48, 64)
+            Color32::from_rgb(28, 32, 38)
         } else {
             Color32::from_rgb(224, 231, 240)
         });
         visuals.panel_fill = if theme == ThemeMode::Light {
-            Color32::from_rgb(242, 245, 249)
+            Color32::from_rgb(250, 251, 252)
         } else {
             STUDIO_PANEL
         };
@@ -118,10 +127,10 @@ impl UtApp {
         visuals.extreme_bg_color = if theme == ThemeMode::Light {
             Color32::from_rgb(255, 255, 255)
         } else {
-            Color32::from_rgb(14, 16, 20)
+            Color32::from_rgb(14, 16, 19)
         };
         visuals.faint_bg_color = if theme == ThemeMode::Light {
-            Color32::from_rgb(226, 232, 240)
+            Color32::from_rgb(240, 242, 245)
         } else {
             STUDIO_CARD
         };
@@ -129,25 +138,25 @@ impl UtApp {
         visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
         visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, STUDIO_BORDER);
         visuals.widgets.inactive.bg_fill = if theme == ThemeMode::Light {
-            Color32::from_rgb(226, 232, 240)
+            Color32::from_rgb(243, 245, 247)
         } else {
-            Color32::from_rgb(44, 48, 58)
+            Color32::from_rgb(34, 37, 43)
         };
         visuals.widgets.inactive.weak_bg_fill = if theme == ThemeMode::Light {
-            Color32::from_rgb(235, 239, 244)
+            Color32::from_rgb(247, 248, 249)
         } else {
-            Color32::from_rgb(38, 42, 50)
+            Color32::from_rgb(29, 32, 37)
         };
-        visuals.widgets.inactive.corner_radius = CornerRadius::same(5);
+        visuals.widgets.inactive.corner_radius = CornerRadius::same(10);
         visuals.widgets.hovered.bg_fill = if theme == ThemeMode::Light {
-            Color32::from_rgb(211, 224, 242)
+            Color32::from_rgb(231, 237, 245)
         } else {
-            Color32::from_rgb(58, 64, 78)
+            Color32::from_rgb(47, 52, 60)
         };
-        visuals.widgets.hovered.corner_radius = CornerRadius::same(5);
+        visuals.widgets.hovered.corner_radius = CornerRadius::same(10);
         visuals.widgets.active.bg_fill = STUDIO_ACCENT;
-        visuals.widgets.active.corner_radius = CornerRadius::same(5);
-        visuals.window_corner_radius = CornerRadius::same(8);
+        visuals.widgets.active.corner_radius = CornerRadius::same(10);
+        visuals.window_corner_radius = CornerRadius::same(16);
         visuals.window_stroke = Stroke::new(1.0_f32, STUDIO_BORDER);
         style.visuals = visuals;
         ctx.set_style(style);
@@ -284,6 +293,12 @@ impl eframe::App for UtApp {
                 && !self.state.paut.data_complete
             {
                 self.state.paut.scan_cursor_mm += self.state.advanced.scan_speed_mm_s * dt as f32;
+                self.state.paut.acquired_until_mm = Some(
+                    self.state
+                        .paut
+                        .scan_cursor_mm
+                        .min(self.state.paut.scan_end_mm),
+                );
                 if self.state.paut.scan_cursor_mm >= self.state.paut.scan_end_mm {
                     self.state.paut.scan_cursor_mm = self.state.paut.scan_end_mm;
                     self.state.paut.data_complete = true;
@@ -382,35 +397,41 @@ impl eframe::App for UtApp {
             }
         }
 
-        // === 1. SLEEK ADOBE STUDIO TOP BAR ===
+        #[cfg(target_os = "android")]
+        {
+            self.draw_mobile(ctx, &sim_frame);
+            return;
+        }
+
+        // Shared native application surfaces.
         let light = self.state.theme == ThemeMode::Light;
         let chrome = if light {
-            Color32::from_rgb(250, 251, 253)
+            Color32::from_rgb(255, 255, 255)
         } else {
             STUDIO_HEADER
         };
         let panel_fill = if light {
-            Color32::from_rgb(242, 245, 249)
+            Color32::from_rgb(250, 251, 252)
         } else {
             STUDIO_PANEL
         };
         let canvas_fill = if light {
-            Color32::from_rgb(226, 232, 240)
+            Color32::from_rgb(245, 246, 248)
         } else {
             STUDIO_CANVAS
         };
         let border = if light {
-            Color32::from_rgb(185, 195, 208)
+            Color32::from_rgb(220, 224, 230)
         } else {
             STUDIO_BORDER
         };
         egui::TopBottomPanel::top("studio_top_bar")
-            .exact_height(42.0)
+            .exact_height(52.0)
             .frame(
                 egui::Frame::new()
                     .fill(chrome)
                     .stroke(Stroke::new(1.0_f32, border))
-                    .inner_margin(egui::Margin::symmetric(10, 5)),
+                    .inner_margin(egui::Margin::symmetric(16, 8)),
             )
             .show(ctx, |ui| {
                 self.draw_application_header(ui, ctx);
@@ -418,29 +439,29 @@ impl eframe::App for UtApp {
 
         // === 2. CLEAN STATUS & TELEMETRY FOOTER ===
         egui::TopBottomPanel::bottom("studio_footer")
-            .exact_height(26.0)
+            .exact_height(32.0)
             .frame(
                 egui::Frame::new()
                     .fill(chrome)
                     .stroke(Stroke::new(1.0_f32, border))
-                    .inner_margin(egui::Margin::symmetric(10, 3)),
+                    .inner_margin(egui::Margin::symmetric(16, 6)),
             )
             .show(ctx, |ui| {
                 self.draw_status_footer(ui, &sim_frame);
             });
 
-        // === 3. LEFT VECTOR ICON RAIL ===
+        // Task navigation stays visible while setup panels are opened.
         egui::SidePanel::left("studio_icon_rail")
-            .exact_width(76.0)
+            .exact_width(144.0)
             .resizable(false)
             .frame(
                 egui::Frame::new()
                     .fill(chrome)
                     .stroke(Stroke::new(1.0_f32, border))
-                    .inner_margin(egui::Margin::symmetric(5, 8)),
+                    .inner_margin(egui::Margin::symmetric(8, 16)),
             )
             .show(ctx, |ui| {
-                self.draw_left_icon_rail(ui);
+                self.draw_navigation(ui);
             });
 
         // === 4. COLLAPSIBLE LEFT ENGINEERING INSPECTOR DRAWER ===
@@ -457,7 +478,7 @@ impl eframe::App for UtApp {
                     egui::Frame::new()
                         .fill(panel_fill)
                         .stroke(Stroke::new(1.0_f32, border))
-                        .inner_margin(egui::Margin::same(9)),
+                        .inner_margin(egui::Margin::same(12)),
                 )
                 .show(ctx, |ui| {
                     self.draw_left_inspector_drawer(ui, &sim_frame);
@@ -473,7 +494,7 @@ impl eframe::App for UtApp {
                     egui::Frame::new()
                         .fill(panel_fill)
                         .stroke(Stroke::new(1.0_f32, border))
-                        .inner_margin(egui::Margin::same(10)),
+                        .inner_margin(egui::Margin::same(16)),
                 )
                 .show(ctx, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -502,7 +523,7 @@ impl eframe::App for UtApp {
             .frame(
                 egui::Frame::new()
                     .fill(canvas_fill)
-                    .inner_margin(egui::Margin::same(4)),
+                    .inner_margin(egui::Margin::same(8)),
             )
             .show(ctx, |ui| {
                 if self.state.mode == SimMode::Paut {
@@ -520,6 +541,22 @@ impl eframe::App for UtApp {
         if self.state.show_size_tool {
             self.draw_sizing_window(ctx, &sim_frame);
         }
+        if self.show_specimen_window {
+            let mut open = self.show_specimen_window;
+            egui::Window::new("3D specimen")
+                .open(&mut open)
+                .default_size(Vec2::new(720.0, 480.0))
+                .min_width(420.0)
+                .min_height(300.0)
+                .show(ctx, |ui| {
+                    let rect = ui.available_rect_before_wrap();
+                    if draw_3d_viewport(ui, &mut self.state, &sim_frame, rect) {
+                        self.mark_dirty();
+                    }
+                    ui.allocate_rect(rect, Sense::hover());
+                });
+            self.show_specimen_window = open;
+        }
         if self.state.show_help {
             self.draw_help_window(ctx);
         }
@@ -530,6 +567,119 @@ impl eframe::App for UtApp {
 }
 
 impl UtApp {
+    fn draw_navigation(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(
+                egui::RichText::new("Workspaces")
+                    .color(STUDIO_MUTED)
+                    .size(12.0),
+            );
+            ui.add_space(4.0);
+
+            if Self::module_rail_tile(
+                ui,
+                "",
+                "Conventional UT",
+                self.state.mode == SimMode::Manual && self.state.cal_block == CalBlock::None,
+            ) {
+                self.state.mode = SimMode::Manual;
+                self.state.cal_block = CalBlock::None;
+                if self.state.viewport_layout == ViewportLayout::Full2d {
+                    self.state.viewport_layout = ViewportLayout::Split3d2d;
+                }
+                self.mark_dirty();
+            }
+            if Self::module_rail_tile(
+                ui,
+                "",
+                "Calibration",
+                self.state.cal_block != CalBlock::None,
+            ) {
+                if self.state.cal_block == CalBlock::None {
+                    self.state.begin_manual_calibration();
+                }
+                self.state.left_drawer = LeftDrawerTab::TrainingGuide;
+                self.mark_dirty();
+            }
+            if Self::module_rail_tile(ui, "", "PAUT", self.state.mode == SimMode::Paut) {
+                if self.state.mode != SimMode::Paut {
+                    self.state.open_paut_workspace();
+                }
+                self.mark_dirty();
+            }
+            if Self::module_rail_tile(ui, "", "Encoded AUT", self.state.mode == SimMode::Strip) {
+                self.state.mode = SimMode::Strip;
+                self.state.cal_block = CalBlock::None;
+                self.state.viewport_layout = ViewportLayout::Full2d;
+                self.mark_dirty();
+            }
+            if Self::module_rail_tile(ui, "", "TOFD", self.state.mode == SimMode::Tofd) {
+                self.state.open_tofd_workspace();
+                self.mark_dirty();
+            }
+            if Self::module_rail_tile(ui, "", "Corrosion", self.state.mode == SimMode::Corrosion) {
+                if self.state.mode != SimMode::Corrosion {
+                    self.state.setup_training_stage(5);
+                }
+                self.state.left_drawer = LeftDrawerTab::DefectAndCorrosion;
+                self.mark_dirty();
+            }
+            if Self::module_rail_tile(
+                ui,
+                "",
+                "Instructor",
+                self.state.left_drawer == LeftDrawerTab::Instructor,
+            ) {
+                if !self.state.challenge.active {
+                    self.state.challenge.role = TrainingRole::Instructor;
+                }
+                self.state.mode = SimMode::Manual;
+                self.state.cal_block = CalBlock::None;
+                self.state.left_drawer = LeftDrawerTab::Instructor;
+            }
+
+            ui.add_space(16.0);
+            ui.label(egui::RichText::new("Setup").color(STUDIO_MUTED).size(12.0));
+            ui.add_space(4.0);
+            for (tab, label) in [
+                (LeftDrawerTab::ProbeAndWedge, "Probe and wedge"),
+                (LeftDrawerTab::SpecimenAndMaterial, "Specimen"),
+                (LeftDrawerTab::DefectAndCorrosion, "Defects"),
+                (LeftDrawerTab::TrainingGuide, "Labs"),
+                (LeftDrawerTab::AdvancedPhysics, "Physics"),
+                (LeftDrawerTab::Project, "Project"),
+            ] {
+                if tab == LeftDrawerTab::DefectAndCorrosion
+                    && self.state.challenge.active
+                    && self.state.challenge.role == TrainingRole::Student
+                {
+                    continue;
+                }
+                let active = self.state.left_drawer == tab;
+                if Self::module_rail_tile(ui, "", label, active) {
+                    self.state.left_drawer = if active { LeftDrawerTab::None } else { tab };
+                }
+            }
+
+            ui.add_space(16.0);
+            ui.label(egui::RichText::new("View").color(STUDIO_MUTED).size(12.0));
+            if Self::module_rail_tile(ui, "", "3D specimen", self.show_specimen_window) {
+                self.show_specimen_window = !self.show_specimen_window;
+            }
+            ui.checkbox(&mut self.state.show_beam, "Show beam");
+            if ui.button("Flip probe").clicked() {
+                self.state.probe_dir_right = !self.state.probe_dir_right;
+                self.mark_dirty();
+            }
+            if !(self.state.challenge.active && self.state.challenge.role == TrainingRole::Student)
+            {
+                ui.checkbox(&mut self.state.hide_defects, "Hide defects");
+            }
+            ui.checkbox(&mut self.state.show_size_tool, "6 dB sizing");
+        });
+    }
+
     fn draw_application_header(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let logo_id = self.ensure_logo_texture(ctx);
         ui.horizontal(|ui| {
@@ -635,6 +785,10 @@ impl UtApp {
                 }
             });
             ui.menu_button("View", |ui| {
+                if ui.button("Open 3D specimen").clicked() {
+                    self.show_specimen_window = true;
+                    ui.close_menu();
+                }
                 ui.checkbox(&mut self.state.show_ut_set, "Instrument dock");
                 ui.checkbox(&mut self.state.show_beam, "Sound beam");
                 ui.checkbox(&mut self.state.show_3d_wireframe, "Wireframe");
@@ -662,6 +816,9 @@ impl UtApp {
                 if ui.button("Conventional UT").clicked() {
                     self.state.mode = SimMode::Manual;
                     self.state.cal_block = CalBlock::None;
+                    if self.state.viewport_layout == ViewportLayout::Full2d {
+                        self.state.viewport_layout = ViewportLayout::Split3d2d;
+                    }
                     self.mark_dirty();
                     ui.close_menu();
                 }
@@ -672,13 +829,14 @@ impl UtApp {
                     ui.close_menu();
                 }
                 if ui.button("PAUT / OmniScan").clicked() {
-                    self.state.setup_training_stage(7);
+                    if self.state.mode != SimMode::Paut {
+                        self.state.open_paut_workspace();
+                    }
                     self.mark_dirty();
                     ui.close_menu();
                 }
                 if ui.button("TOFD").clicked() {
-                    self.state.mode = SimMode::Tofd;
-                    self.state.cal_block = CalBlock::None;
+                    self.state.open_tofd_workspace();
                     self.mark_dirty();
                     ui.close_menu();
                 }
@@ -760,15 +918,6 @@ impl UtApp {
                     if self.state.calibration_is_valid() {
                         ui.colored_label(Color32::from_rgb(64, 205, 118), "● CAL VALID");
                     } else {
-                        if ui
-                            .add(
-                                egui::Button::new("Auto Cal").fill(Color32::from_rgb(194, 112, 22)),
-                            )
-                            .clicked()
-                        {
-                            self.state.auto_calibrate_probe();
-                            self.mark_dirty();
-                        }
                         ui.colored_label(Color32::from_rgb(244, 154, 54), "● CAL REQUIRED");
                     }
                 }
@@ -777,287 +926,6 @@ impl UtApp {
     }
 
     #[allow(dead_code)]
-    fn draw_top_studio_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let logo_id = self.ensure_logo_texture(ctx);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
-
-            // Official UTX Ultrasonic Wave-Sphere Brand Emblem + Wordmark (clickable -> About UTX)
-            let (brand_rect, brand_resp) =
-                ui.allocate_exact_size(Vec2::new(72.0, 28.0), Sense::click());
-            let bp = ui.painter();
-            let tile = Rect::from_min_size(brand_rect.min, Vec2::new(28.0, 28.0));
-            bp.rect_filled(tile, CornerRadius::same(6), Color32::from_rgb(15, 22, 34));
-            bp.rect_stroke(
-                tile,
-                CornerRadius::same(6),
-                Stroke::new(
-                    1.3_f32,
-                    if brand_resp.hovered() {
-                        Color32::from_rgb(110, 195, 255)
-                    } else {
-                        STUDIO_ACCENT
-                    },
-                ),
-                StrokeKind::Inside,
-            );
-            if let Some(tid) = logo_id {
-                bp.image(
-                    tid,
-                    tile.shrink(3.5),
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-            }
-            bp.text(
-                Pos2::new(tile.right() + 6.0, brand_rect.center().y),
-                Align2::LEFT_CENTER,
-                "UTX",
-                FontId::proportional(15.0),
-                ui.visuals().text_color(),
-            );
-            if brand_resp.on_hover_text("About UTX").clicked() {
-                self.state.show_about = true;
-            }
-
-            ui.menu_button("File", |ui| {
-                if ui.button("Save Session (.utx)...").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("UTX Session", &["utx", "utsim", "json"])
-                        .set_file_name("session.utx")
-                        .save_file()
-                    {
-                        self.state._generator = SESSION_GENERATOR_TAG.to_string();
-                        if let Ok(s) = serde_json::to_string_pretty(&self.state) {
-                            let _ = std::fs::write(&path, s);
-                            self.state.status_notice = format!("Saved {}", path.display());
-                        }
-                    }
-                    ui.close_menu();
-                }
-                if ui.button("Load Session / .UTman...").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("UT Files", &["utx", "utsim", "json", "UTman", "utman"])
-                        .pick_file()
-                    {
-                        let ext = path
-                            .extension()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("")
-                            .to_lowercase();
-                        let res = if ext == "utman" {
-                            self.state.import_legacy_utman(&path)
-                        } else {
-                            std::fs::read_to_string(&path)
-                                .map_err(|e| e.to_string())
-                                .and_then(|s| {
-                                    serde_json::from_str::<SimState>(&s).map_err(|e| e.to_string())
-                                })
-                                .map(|st| self.state = st)
-                        };
-                        if let Err(e) = res {
-                            self.state.status_notice = e;
-                        }
-                        self.mark_dirty();
-                    }
-                    ui.close_menu();
-                }
-                ui.separator();
-                if ui.button("Save Screenshot (F10)...").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("PNG Image", &["png"])
-                        .set_file_name("utx_screenshot.png")
-                        .save_file()
-                    {
-                        self.manual_screenshot_path = Some(path);
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
-                            egui::UserData::default(),
-                        ));
-                    }
-                    ui.close_menu();
-                }
-                if ui.button("Exit").clicked() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            });
-
-            ui.menu_button("Guided Labs", |ui| {
-                for (st, title) in [
-                    (1, "Lab 1: 0° Straight-Beam Calibration (Step Wedge)"),
-                    (2, "Lab 2: IIW Type 1 / V1 — Index, Angle & Shear Range"),
-                    (3, "Lab 3: V2 (SS 304) — Snell's Law & Miniature Probe Cal"),
-                    (4, "Lab 4: ASME Sec V — Build DAC & TCG Curve"),
-                    (5, "Lab 5: UT Thickness, Corrosion Pitting & Echo-to-Echo"),
-                    (6, "Lab 6: 3D Pipe Weld Inspection vs DAC"),
-                    (7, "Lab 7: OmniScan X3 PAUT — A/B/C/S & TFM"),
-                ] {
-                    if ui.button(title).clicked() {
-                        self.state.setup_training_stage(st);
-                        self.mark_dirty();
-                        ui.close_menu();
-                    }
-                }
-            });
-
-            ui.menu_button("Help", |ui| {
-                if ui.button("EPOCH XT Guide & Physics Formulas").clicked() {
-                    self.state.show_help = true;
-                    ui.close_menu();
-                }
-                if ui.button("About UTX").clicked() {
-                    self.state.show_about = true;
-                    ui.close_menu();
-                }
-            });
-
-            ui.separator();
-
-            // Modern Segmented Workspace Switcher
-            egui::Frame::new()
-                .fill(Color32::from_rgb(15, 17, 21))
-                .stroke(Stroke::new(1.0_f32, STUDIO_BORDER))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(egui::Margin::same(2))
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
-                    let is_cal = self.state.cal_block != CalBlock::None
-                        && self.state.cal_block != CalBlock::CorrosionBlock;
-                    let is_weld = self.state.cal_block == CalBlock::None
-                        && self.state.mode == SimMode::Manual;
-                    let is_corr = self.state.mode == SimMode::Corrosion
-                        || self.state.cal_block == CalBlock::CorrosionBlock;
-
-                    if Self::seg_pill(ui, "Calibration", is_cal) {
-                        self.state.mode = SimMode::Manual;
-                        if self.state.cal_block == CalBlock::None
-                            || self.state.cal_block == CalBlock::CorrosionBlock
-                        {
-                            self.state.cal_block = CalBlock::V1;
-                            self.state.tx_x_mm = 50.0;
-                            self.state.range_mm = 250.0;
-                        }
-                        self.mark_dirty();
-                    }
-                    if Self::seg_pill(ui, "3D Weld UT", is_weld) {
-                        self.state.mode = SimMode::Manual;
-                        self.state.cal_block = CalBlock::None;
-                        if self.state.specimen_3d == Specimen3D::PipeSeamless {
-                            self.state.specimen_3d = Specimen3D::PipeWeld;
-                        }
-                        self.mark_dirty();
-                    }
-                    if Self::seg_pill(ui, "Thickness & Corrosion", is_corr) {
-                        self.state.setup_training_stage(5);
-                        self.state.left_drawer = LeftDrawerTab::DefectAndCorrosion;
-                        self.mark_dirty();
-                    }
-                    if Self::seg_pill(ui, "TOFD", self.state.mode == SimMode::Tofd) {
-                        self.state.mode = SimMode::Tofd;
-                        self.state.cal_block = CalBlock::None;
-                        let half = self.state.tofd_optimal_pcs_mm() * 0.5;
-                        self.state.tx_x_mm = -half;
-                        self.state.rx_x_mm = half;
-                        self.state.viewport_layout = ViewportLayout::Full2d;
-                        self.mark_dirty();
-                    }
-                    if Self::seg_pill(ui, "AUT Strip", self.state.mode == SimMode::Strip) {
-                        self.state.mode = SimMode::Strip;
-                        self.state.cal_block = CalBlock::None;
-                        self.state.viewport_layout = ViewportLayout::Full2d;
-                        self.mark_dirty();
-                    }
-                    if Self::seg_pill(ui, "PAUT X3", self.state.mode == SimMode::Paut) {
-                        self.state.setup_training_stage(7);
-                        self.mark_dirty();
-                    }
-                });
-
-            // Right-aligned live Couplant Pill + Viewport Switcher
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let theme_text = if self.state.theme == ThemeMode::Light {
-                    "☀ Light"
-                } else {
-                    "◐ Dark"
-                };
-                if ui.button(theme_text).clicked() {
-                    self.state.theme = if self.state.theme == ThemeMode::Light {
-                        ThemeMode::Dark
-                    } else {
-                        ThemeMode::Light
-                    };
-                }
-                if self.state.mode != SimMode::Paut {
-                    ui.checkbox(&mut self.state.show_ut_set, "EPOCH XT");
-                } else {
-                    ui.label(egui::RichText::new("OmniScan X3 • PAUT").strong());
-                }
-
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(15, 17, 21))
-                    .stroke(Stroke::new(1.0_f32, STUDIO_BORDER))
-                    .corner_radius(CornerRadius::same(6))
-                    .inner_margin(egui::Margin::same(2))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
-                        for (vl, short) in [
-                            (ViewportLayout::Full2d, "2D"),
-                            (ViewportLayout::Full3d, "3D"),
-                            (ViewportLayout::Split3d2d, "3D+2D"),
-                        ] {
-                            if Self::seg_pill(ui, short, self.state.viewport_layout == vl) {
-                                self.state.viewport_layout = vl;
-                            }
-                        }
-                    });
-
-                // Interactive Couplant Status Pill!
-                let is_dry = self.state.couplant == CouplantType::NoneAir;
-                let coup_bg = if is_dry {
-                    Color32::from_rgb(138, 26, 32)
-                } else {
-                    Color32::from_rgb(22, 68, 84)
-                };
-                let coup_btn = egui::Button::new(
-                    egui::RichText::new(format!("Couplant: {}", self.state.couplant.short_label()))
-                        .size(10.5)
-                        .color(Color32::WHITE)
-                        .strong(),
-                )
-                .fill(coup_bg)
-                .corner_radius(CornerRadius::same(12));
-                if ui
-                    .add(coup_btn)
-                    .on_hover_text("Click to toggle Couplant (Ultragel / Glycerin / Dry Air Gap)")
-                    .clicked()
-                {
-                    self.state.couplant = match self.state.couplant {
-                        CouplantType::Ultragel => CouplantType::NoneAir,
-                        CouplantType::NoneAir => CouplantType::Glycerin,
-                        _ => CouplantType::Ultragel,
-                    };
-                    self.mark_dirty();
-                }
-            });
-        });
-    }
-
-    fn seg_pill(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
-        let btn = egui::Button::new(
-            egui::RichText::new(label)
-                .size(11.0)
-                .color(if active { Color32::WHITE } else { STUDIO_MUTED })
-                .strong(),
-        )
-        .fill(if active {
-            STUDIO_ACCENT
-        } else {
-            Color32::TRANSPARENT
-        })
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(4));
-        ui.add(btn).clicked()
-    }
-
     fn draw_calibration_banner(&mut self, ui: &mut egui::Ui) {
         if !matches!(self.state.mode, SimMode::Manual | SimMode::Corrosion)
             || self.state.cal_block != CalBlock::None
@@ -1085,16 +953,25 @@ impl UtApp {
                     ui.label(self.state.calibration_requirement());
                 });
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Manual Calibration").clicked() {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("Start guided calibration")
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(STUDIO_ACCENT),
+                        )
+                        .clicked()
+                    {
                         self.state.begin_manual_calibration();
                         self.state.left_drawer = LeftDrawerTab::TrainingGuide;
                         self.mark_dirty();
                     }
-                    if ui.button("Auto Cal Probe").clicked() {
+                    if ui.button("Auto calibrate probe").clicked() {
                         self.state.auto_calibrate_probe();
                         self.mark_dirty();
                     }
-                    if ui.button("Auto Cal + DAC").clicked() {
+                    if ui.button("Auto calibrate and build DAC").clicked() {
                         self.state.auto_calibrate_all();
                         self.mark_dirty();
                     }
@@ -1103,358 +980,33 @@ impl UtApp {
         ui.add_space(4.0);
     }
 
-    fn draw_left_icon_rail(&mut self, ui: &mut egui::Ui) {
-        ui.spacing_mut().item_spacing = Vec2::new(0.0, 5.0);
-        ui.vertical_centered(|ui| {
-            if Self::module_rail_tile(
-                ui,
-                "UT",
-                "Inspect",
-                self.state.mode == SimMode::Manual && self.state.cal_block == CalBlock::None,
-            ) {
-                self.state.mode = SimMode::Manual;
-                self.state.cal_block = CalBlock::None;
-                self.mark_dirty();
-            }
-            if Self::module_rail_tile(
-                ui,
-                "CAL",
-                "Calibrate",
-                self.state.cal_block != CalBlock::None,
-            ) {
-                self.state.begin_manual_calibration();
-                self.state.left_drawer = LeftDrawerTab::TrainingGuide;
-                self.mark_dirty();
-            }
-            if Self::module_rail_tile(ui, "PA", "PAUT", self.state.mode == SimMode::Paut) {
-                self.state.setup_training_stage(7);
-                self.mark_dirty();
-            }
-            if Self::module_rail_tile(ui, "AUT", "Encoded AUT", self.state.mode == SimMode::Strip) {
-                self.state.mode = SimMode::Strip;
-                self.state.cal_block = CalBlock::None;
-                self.state.viewport_layout = ViewportLayout::Full2d;
-                self.mark_dirty();
-            }
-            if Self::module_rail_tile(ui, "TFD", "TOFD", self.state.mode == SimMode::Tofd) {
-                self.state.mode = SimMode::Tofd;
-                self.state.cal_block = CalBlock::None;
-                let half = self.state.tofd_optimal_pcs_mm() * 0.5;
-                self.state.tx_x_mm = -half;
-                self.state.rx_x_mm = half;
-                self.state.viewport_layout = ViewportLayout::Full2d;
-                self.mark_dirty();
-            }
-            if Self::module_rail_tile(
-                ui,
-                "COR",
-                "Corrosion",
-                self.state.mode == SimMode::Corrosion,
-            ) {
-                self.state.setup_training_stage(5);
-                self.state.left_drawer = LeftDrawerTab::DefectAndCorrosion;
-                self.mark_dirty();
-            }
-            if Self::module_rail_tile(
-                ui,
-                "EDU",
-                "Instructor",
-                self.state.left_drawer == LeftDrawerTab::Instructor,
-            ) {
-                if !self.state.challenge.active {
-                    self.state.challenge.role = TrainingRole::Instructor;
-                }
-                self.state.mode = SimMode::Manual;
-                self.state.cal_block = CalBlock::None;
-                self.state.left_drawer = LeftDrawerTab::Instructor;
-            }
-
-            ui.add_space(3.0);
-            ui.separator();
-            ui.add_space(2.0);
-
-            for (tab, title, icon) in [
-                (LeftDrawerTab::ProbeAndWedge, "Probes", 1),
-                (LeftDrawerTab::SpecimenAndMaterial, "Material", 2),
-                (LeftDrawerTab::TrainingGuide, "Labs", 4),
-                (LeftDrawerTab::AdvancedPhysics, "Physics", 10),
-            ] {
-                let active = self.state.left_drawer == tab;
-                if Self::vector_rail_tile(ui, title, active, icon) {
-                    self.state.left_drawer = if active { LeftDrawerTab::None } else { tab };
-                }
-            }
-            if !(self.state.challenge.active && self.state.challenge.role == TrainingRole::Student)
-            {
-                let active = self.state.left_drawer == LeftDrawerTab::DefectAndCorrosion;
-                if Self::vector_rail_tile(ui, "Defects", active, 3) {
-                    self.state.left_drawer = if active {
-                        LeftDrawerTab::None
-                    } else {
-                        LeftDrawerTab::DefectAndCorrosion
-                    };
-                }
-            }
-            ui.add_space(2.0);
-            ui.separator();
-            if Self::vector_rail_tile(ui, "Beam", self.state.show_beam, 5) {
-                self.state.show_beam = !self.state.show_beam;
-            }
-            if Self::vector_rail_tile(ui, "Flip", self.state.probe_dir_right, 6) {
-                self.state.probe_dir_right = !self.state.probe_dir_right;
-                self.mark_dirty();
-            }
-            if !(self.state.challenge.active && self.state.challenge.role == TrainingRole::Student)
-                && Self::vector_rail_tile(ui, "Blind", self.state.hide_defects, 8)
-            {
-                self.state.hide_defects = !self.state.hide_defects;
-            }
-            if Self::vector_rail_tile(ui, "6dB", self.state.show_size_tool, 9) {
-                self.state.show_size_tool = !self.state.show_size_tool;
-            }
-        });
-    }
-
-    fn module_rail_tile(ui: &mut egui::Ui, code: &str, label: &str, active: bool) -> bool {
+    fn module_rail_tile(ui: &mut egui::Ui, _code: &str, label: &str, active: bool) -> bool {
         let fill = if active {
-            Color32::from_rgb(32, 104, 196)
+            if ui.visuals().dark_mode {
+                Color32::from_rgb(42, 58, 78)
+            } else {
+                Color32::from_rgb(226, 235, 246)
+            }
         } else if ui.visuals().dark_mode {
-            Color32::from_rgb(29, 33, 41)
+            STUDIO_HEADER
         } else {
-            Color32::from_rgb(232, 237, 244)
+            Color32::WHITE
         };
         let response = ui.add_sized(
-            [62.0, 40.0],
-            egui::Button::new(
-                egui::RichText::new(code)
-                    .size(11.0)
-                    .strong()
-                    .color(if active {
-                        Color32::WHITE
-                    } else {
-                        ui.visuals().text_color()
-                    }),
-            )
+            [128.0, 36.0],
+            egui::Button::new(egui::RichText::new(label).size(13.0).color(if active {
+                if ui.visuals().dark_mode {
+                    STUDIO_TEXT
+                } else {
+                    Color32::from_rgb(34, 57, 83)
+                }
+            } else {
+                ui.visuals().text_color()
+            }))
             .fill(fill)
-            .corner_radius(CornerRadius::same(7)),
+            .corner_radius(CornerRadius::same(10)),
         );
         response.on_hover_text(label).clicked()
-    }
-
-    fn vector_rail_tile(ui: &mut egui::Ui, label: &str, active: bool, icon_kind: u8) -> bool {
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(42.0, 42.0), Sense::click());
-        let p = ui.painter();
-        let bg = if active {
-            Color32::from_rgb(30, 74, 138)
-        } else if resp.hovered() {
-            Color32::from_rgb(40, 45, 56)
-        } else {
-            Color32::from_rgb(28, 31, 38)
-        };
-        p.rect(
-            rect,
-            CornerRadius::same(7),
-            bg,
-            Stroke::new(
-                if active { 1.4_f32 } else { 1.0_f32 },
-                if active { STUDIO_ACCENT } else { STUDIO_BORDER },
-            ),
-            StrokeKind::Inside,
-        );
-        if active {
-            p.rect_filled(
-                Rect::from_min_size(
-                    Pos2::new(rect.left(), rect.top() + 8.0),
-                    Vec2::new(3.0, rect.height() - 16.0),
-                ),
-                CornerRadius::same(2),
-                Color32::from_rgb(95, 190, 255),
-            );
-        }
-
-        let ic = Pos2::new(rect.center().x, rect.top() + 14.5);
-        let fg = if active {
-            Color32::WHITE
-        } else {
-            Color32::from_rgb(175, 190, 212)
-        };
-        let st = Stroke::new(1.5_f32, fg);
-
-        // Crisp custom vector icons!
-        match icon_kind {
-            1 => {
-                // Probe + angled wedge icon
-                p.add(egui::Shape::convex_polygon(
-                    vec![
-                        Pos2::new(ic.x - 8.0, ic.y + 5.0),
-                        Pos2::new(ic.x - 8.0, ic.y - 3.0),
-                        Pos2::new(ic.x + 8.0, ic.y + 1.0),
-                        Pos2::new(ic.x + 8.0, ic.y + 5.0),
-                    ],
-                    Color32::TRANSPARENT,
-                    st,
-                ));
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 2.0, ic.y - 2.0),
-                        Pos2::new(ic.x + 3.0, ic.y - 7.0),
-                    ],
-                    st,
-                );
-            }
-            2 => {
-                // 3D Pipe / Material cube icon
-                p.circle_stroke(ic, 6.5, st);
-                p.circle_stroke(ic, 3.2, Stroke::new(1.1_f32, fg));
-            }
-            3 => {
-                // Defect / Corrosion jagged wave icon
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 7.0, ic.y + 3.0),
-                        Pos2::new(ic.x - 2.0, ic.y - 4.0),
-                    ],
-                    st,
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 2.0, ic.y - 4.0),
-                        Pos2::new(ic.x + 2.0, ic.y + 2.0),
-                    ],
-                    st,
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x + 2.0, ic.y + 2.0),
-                        Pos2::new(ic.x + 7.0, ic.y - 5.0),
-                    ],
-                    st,
-                );
-            }
-            4 => {
-                // Checklist / Lab icon
-                p.rect_stroke(
-                    Rect::from_center_size(ic, Vec2::new(12.0, 12.0)),
-                    CornerRadius::same(2),
-                    st,
-                    StrokeKind::Inside,
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 3.5, ic.y),
-                        Pos2::new(ic.x - 1.0, ic.y + 3.0),
-                    ],
-                    st,
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 1.0, ic.y + 3.0),
-                        Pos2::new(ic.x + 4.0, ic.y - 3.0),
-                    ],
-                    st,
-                );
-            }
-            5 => {
-                // Ultrasonic beam fan icon
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 6.0, ic.y - 5.0),
-                        Pos2::new(ic.x + 6.0, ic.y + 5.0),
-                    ],
-                    st,
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 6.0, ic.y - 5.0),
-                        Pos2::new(ic.x + 1.0, ic.y + 6.0),
-                    ],
-                    Stroke::new(1.0_f32, fg),
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 6.0, ic.y - 5.0),
-                        Pos2::new(ic.x + 7.0, ic.y),
-                    ],
-                    Stroke::new(1.0_f32, fg),
-                );
-            }
-            6 => {
-                // Left/Right flip arrows
-                p.line_segment(
-                    [Pos2::new(ic.x - 7.0, ic.y), Pos2::new(ic.x + 7.0, ic.y)],
-                    st,
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x + 3.0, ic.y - 3.5),
-                        Pos2::new(ic.x + 7.0, ic.y),
-                    ],
-                    st,
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x + 3.0, ic.y + 3.5),
-                        Pos2::new(ic.x + 7.0, ic.y),
-                    ],
-                    st,
-                );
-            }
-            7 => {
-                // B-scan profile bars
-                for k in -2..=2 {
-                    let x = ic.x + k as f32 * 3.2;
-                    let h = 3.0 + ((k * k) as f32) * 1.1;
-                    p.line_segment([Pos2::new(x, ic.y + 5.0), Pos2::new(x, ic.y + 5.0 - h)], st);
-                }
-            }
-            8 => {
-                // Eye / Blind Exam icon
-                p.circle_stroke(ic, 5.5, st);
-                if !active {
-                    p.circle_filled(ic, 2.0, fg);
-                } else {
-                    p.line_segment(
-                        [
-                            Pos2::new(ic.x - 6.0, ic.y - 5.0),
-                            Pos2::new(ic.x + 6.0, ic.y + 5.0),
-                        ],
-                        st,
-                    );
-                }
-            }
-            _ => {
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 6.0, ic.y + 3.0),
-                        Pos2::new(ic.x + 6.0, ic.y + 3.0),
-                    ],
-                    st,
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x - 6.0, ic.y),
-                        Pos2::new(ic.x - 6.0, ic.y + 6.0),
-                    ],
-                    st,
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(ic.x + 6.0, ic.y),
-                        Pos2::new(ic.x + 6.0, ic.y + 6.0),
-                    ],
-                    st,
-                );
-            }
-        }
-
-        p.text(
-            Pos2::new(rect.center().x, rect.bottom() - 7.5),
-            Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(8.8),
-            if active { Color32::WHITE } else { STUDIO_MUTED },
-        );
-        resp.clicked()
     }
 
     fn section_card<R>(
@@ -1464,30 +1016,29 @@ impl UtApp {
     ) -> R {
         let light = !ui.visuals().dark_mode;
         egui::Frame::new()
-            .fill(if light { Color32::WHITE } else { STUDIO_CARD })
+            .fill(if light { Color32::WHITE } else { STUDIO_PANEL })
             .stroke(Stroke::new(
                 1.0_f32,
                 if light {
-                    Color32::from_rgb(199, 208, 220)
+                    Color32::from_rgb(220, 224, 230)
                 } else {
                     STUDIO_BORDER
                 },
             ))
-            .corner_radius(CornerRadius::same(7))
-            .inner_margin(egui::Margin::same(8))
+            .corner_radius(CornerRadius::same(14))
+            .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
                     egui::RichText::new(title)
                         .color(if light {
-                            Color32::from_rgb(24, 105, 184)
+                            Color32::from_rgb(35, 39, 46)
                         } else {
-                            Color32::from_rgb(135, 198, 255)
+                            STUDIO_TEXT
                         })
-                        .size(10.5)
-                        .strong(),
+                        .size(15.0),
                 );
-                ui.add_space(3.0);
+                ui.add_space(8.0);
                 add_contents(ui)
             })
             .inner
@@ -1500,7 +1051,7 @@ impl UtApp {
             .show(ui, |ui| {
             match self.state.left_drawer {
                 LeftDrawerTab::Project => {
-                    Self::section_card(ui, "PROJECT & WORKSPACE", |ui| {
+                    Self::section_card(ui, "Project and workspace", |ui| {
                         ui.label("Session files, capture, documentation and application settings.");
                         if ui.button("Save UTX session…").clicked() {
                             if let Some(path) = rfd::FileDialog::new()
@@ -1566,7 +1117,7 @@ impl UtApp {
                         }
                     });
                     ui.add_space(6.0);
-                    Self::section_card(ui, "HELP", |ui| {
+                    Self::section_card(ui, "Help", |ui| {
                         if ui.button("EPOCH XT guide & physics formulas").clicked() {
                             self.state.show_help = true;
                         }
@@ -1578,7 +1129,7 @@ impl UtApp {
                     });
                 }
                 LeftDrawerTab::ProbeAndWedge => {
-                    Self::section_card(ui, "OLYMPUS TRANSDUCER CATALOG", |ui| {
+                    Self::section_card(ui, "Transducer catalog", |ui| {
                         egui::ComboBox::from_id_salt("probe_catalog_combo")
                             .selected_text(self.state.probe_id.label())
                             .width(248.0)
@@ -1618,7 +1169,7 @@ impl UtApp {
 
                     ui.add_space(6.0);
 
-                    Self::section_card(ui, "CRYSTAL & REMOVABLE WEDGE (SEPATU)", |ui| {
+                    Self::section_card(ui, "Crystal and wedge", |ui| {
                         ui.label(egui::RichText::new("Shoe / Wedge Attachment:").size(10.0).color(STUDIO_MUTED));
                         egui::ComboBox::from_id_salt("wedge_shoe_combo")
                             .selected_text(self.state.wedge_shoe.label())
@@ -1701,7 +1252,7 @@ impl UtApp {
 
                     ui.add_space(6.0);
 
-                    Self::section_card(ui, "COUPLANT & SURFACE CONTACT", |ui| {
+                    Self::section_card(ui, "Couplant and surface", |ui| {
                         for cp in CouplantType::all() {
                             let is_sel = self.state.couplant == cp;
                             let txt = if cp == CouplantType::NoneAir {
@@ -1732,7 +1283,7 @@ impl UtApp {
                 }
 
                 LeftDrawerTab::SpecimenAndMaterial => {
-                    Self::section_card(ui, "CALIBRATION BLOCKS (ISO / ASME)", |ui| {
+                    Self::section_card(ui, "Calibration blocks", |ui| {
                         for blk in [
                             CalBlock::None,
                             CalBlock::V1,
@@ -1826,7 +1377,7 @@ impl UtApp {
 
                     ui.add_space(6.0);
 
-                    Self::section_card(ui, "ALLOY MATERIAL & ACOUSTIC SPECS", |ui| {
+                    Self::section_card(ui, "Material and acoustic properties", |ui| {
                         egui::ComboBox::from_id_salt("material_combo")
                             .selected_text(self.state.material.label())
                             .width(248.0)
@@ -1857,7 +1408,7 @@ impl UtApp {
 
                     ui.add_space(6.0);
 
-                    Self::section_card(ui, "3D SPECIMEN & ASME B36.10M SCHEDULE", |ui| {
+                    Self::section_card(ui, "Specimen and pipe schedule", |ui| {
                         egui::ComboBox::from_id_salt("spec3d_combo")
                             .selected_text(self.state.specimen_3d.label())
                             .width(248.0)
@@ -1960,7 +1511,7 @@ impl UtApp {
                     let student_mode = self.state.challenge.role == TrainingRole::Student
                         && self.state.challenge.active;
                     if student_mode {
-                        Self::section_card(ui, "BLIND DEFECT CHALLENGE", |ui| {
+                        Self::section_card(ui, "Blind defect challenge", |ui| {
                             ui.colored_label(
                                 Color32::from_rgb(238, 164, 52),
                                 "Defect geometry is hidden",
@@ -2023,7 +1574,7 @@ impl UtApp {
                             ));
                         });
                     } else {
-                        Self::section_card(ui, "INSTRUCTOR · PIPE & DEFECT BUILDER", |ui| {
+                        Self::section_card(ui, "Pipe and defect builder", |ui| {
                             ui.label("Configure the pipe, plant a hidden defect, then hand the workstation to the student.");
                             let old_nps = self.state.pipe_nps;
                             egui::ComboBox::from_label("Pipeline size")
@@ -2170,7 +1721,7 @@ impl UtApp {
                 }
 
                 LeftDrawerTab::DefectAndCorrosion => {
-                    Self::section_card(ui, "ARTIFICIAL DEFECT & CORROSION LAB", |ui| {
+                    Self::section_card(ui, "Defects and corrosion", |ui| {
                         ui.label(
                             egui::RichText::new("Inject training flaw into active slot:")
                                 .size(9.8)
@@ -2282,7 +1833,7 @@ impl UtApp {
 
                     ui.add_space(6.0);
 
-                    Self::section_card(ui, "UT THICKNESS & CORROSION B-SCAN", |ui| {
+                    Self::section_card(ui, "Thickness and B-scan", |ui| {
                         ui.checkbox(&mut self.state.show_bscan_strip, "Show Live Thickness B-Scan");
                         if ui.button("Open Corrosion & Pitting Step Block").clicked() {
                             self.state.setup_training_stage(5);
@@ -2305,7 +1856,7 @@ impl UtApp {
                 }
 
                 LeftDrawerTab::TrainingGuide => {
-                    Self::section_card(ui, "HANDS-ON EPOCH XT TRAINING LABS", |ui| {
+                    Self::section_card(ui, "EPOCH XT training labs", |ui| {
                         for (num, title, done, desc) in [
                             (
                                 1,
@@ -2404,7 +1955,7 @@ impl UtApp {
                     });
                 }
                 LeftDrawerTab::AdvancedPhysics => {
-                    Self::section_card(ui, "PROBE MOTION & COUPLING", |ui| {
+                    Self::section_card(ui, "Probe motion and coupling", |ui| {
                         egui::ComboBox::from_label("Inspection arrangement")
                             .selected_text(match self.state.probe_mode {
                                 ProbeMode::PulseEcho => "Pulse-echo",
@@ -2434,7 +1985,7 @@ impl UtApp {
                         ui.label(format!("Pulse spacing: {:.2} mm @ {} Hz PRF", pulse_spacing, self.state.prf_hz));
                     });
                     ui.add_space(6.0);
-                    Self::section_card(ui, "ADVANCED WAVE PROPAGATION", |ui| {
+                    Self::section_card(ui, "Wave propagation", |ui| {
                         dirty |= ui.checkbox(&mut self.state.advanced.beam_volume_3d, "3D beam volume & edge rays").changed();
                         dirty |= ui.checkbox(&mut self.state.advanced.mode_conversion, "L ↔ T mode conversion echoes").changed();
                         dirty |= ui.checkbox(&mut self.state.advanced.crack_tip_diffraction, "Upper/lower crack-tip diffraction").changed();
@@ -2444,7 +1995,7 @@ impl UtApp {
                         ui.label(format!("True velocity now: {:.0} m/s", self.state.true_material_vel_ms()));
                     });
                     ui.add_space(6.0);
-                    Self::section_card(ui, "LAYERED & IMMERSION UT", |ui| {
+                    Self::section_card(ui, "Layers and immersion", |ui| {
                         dirty |= ui.checkbox(&mut self.state.advanced.immersion_enabled, "Immersion water path").changed();
                         if self.state.advanced.immersion_enabled {
                             self.state.couplant = CouplantType::Water;
@@ -2456,7 +2007,7 @@ impl UtApp {
                         }
                     });
                     ui.add_space(6.0);
-                    Self::section_card(ui, "DEGRADATION & DETECTABILITY", |ui| {
+                    Self::section_card(ui, "Degradation and detection", |ui| {
                         dirty |= ui.checkbox(&mut self.state.advanced.irregular_flaws, "Irregular / branched flaws").changed();
                         dirty |= ui.add(egui::Slider::new(&mut self.state.advanced.corrosion_years, 0.0..=30.0).text("Service years")).changed();
                         dirty |= ui.add(egui::Slider::new(&mut self.state.advanced.corrosion_rate_mm_year, 0.0..=0.8).text("Corrosion mm/year")).changed();
@@ -2486,7 +2037,7 @@ impl UtApp {
             }
 
             ui.add_space(6.0);
-            Self::section_card(ui, "CALIBRATION STATUS", |ui| {
+            Self::section_card(ui, "Calibration status", |ui| {
                 let valid = self.state.calibration_is_valid();
                 ui.colored_label(
                     if valid {
@@ -2506,25 +2057,6 @@ impl UtApp {
                     .strong(),
                 );
                 ui.label(self.state.calibration_requirement());
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("Auto Probe").clicked() {
-                        self.state.auto_calibrate_probe();
-                        self.mark_dirty();
-                    }
-                    if ui.button("Auto DAC").clicked() {
-                        self.state.auto_build_dac();
-                        self.mark_dirty();
-                    }
-                    if ui.button("Auto All").clicked() {
-                        self.state.auto_calibrate_all();
-                        self.mark_dirty();
-                    }
-                    if ui.button("Manual").clicked() {
-                        self.state.begin_manual_calibration();
-                        self.state.left_drawer = LeftDrawerTab::TrainingGuide;
-                        self.mark_dirty();
-                    }
-                });
                 if self.state.auto_cal.dac_calibrated {
                     ui.label(format!(
                         "DAC: {} reference points",
@@ -2534,7 +2066,7 @@ impl UtApp {
             });
 
             ui.add_space(6.0);
-            Self::section_card(ui, "PRECISION PROBE SCANNER", |ui| {
+            Self::section_card(ui, "Probe position", |ui| {
                 let mut ch = false;
                 let (xmin, xmax) = match self.state.cal_block {
                     CalBlock::V1 => (-144.0, 144.0),
@@ -2652,15 +2184,27 @@ impl UtApp {
     }
 
     fn draw_status_footer(&mut self, ui: &mut egui::Ui, frame: &SimFrame) {
+        let light = self.state.theme == ThemeMode::Light;
         ui.horizontal(|ui| {
             let pill = |ui: &mut egui::Ui, text: &str, col: Color32| {
                 egui::Frame::new()
-                    .fill(STUDIO_CARD)
-                    .stroke(Stroke::new(0.8_f32, STUDIO_BORDER))
-                    .corner_radius(CornerRadius::same(4))
-                    .inner_margin(egui::Margin::symmetric(6, 1))
+                    .fill(if light { Color32::WHITE } else { STUDIO_CARD })
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        if light {
+                            Color32::from_rgb(220, 224, 230)
+                        } else {
+                            STUDIO_BORDER
+                        },
+                    ))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(8, 2))
                     .show(ui, |ui| {
-                        ui.label(egui::RichText::new(text).size(10.0).color(col));
+                        ui.label(egui::RichText::new(text).size(11.0).color(if light {
+                            Color32::from_rgb(45, 58, 75)
+                        } else {
+                            col
+                        }));
                     });
             };
             pill(
@@ -2712,8 +2256,12 @@ impl UtApp {
             }
             ui.label(
                 egui::RichText::new(&self.state.status_notice)
-                    .size(10.0)
-                    .color(Color32::from_rgb(142, 196, 250)),
+                    .size(11.0)
+                    .color(if light {
+                        Color32::from_rgb(54, 85, 124)
+                    } else {
+                        Color32::from_rgb(175, 199, 225)
+                    }),
             );
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2725,7 +2273,11 @@ impl UtApp {
                 };
                 let resp = ui.add(
                     egui::Label::new(egui::RichText::new(label_text).size(9.8).color(if ok {
-                        Color32::from_rgb(160, 178, 202)
+                        if light {
+                            Color32::from_rgb(95, 103, 114)
+                        } else {
+                            Color32::from_rgb(160, 178, 202)
+                        }
                     } else {
                         Color32::from_rgb(255, 95, 95)
                     }))
@@ -3973,5 +3525,94 @@ impl UtApp {
                 ui.hyperlink_to(APP_REPO_SHORT, APP_REPO_URL);
             });
         self.state.show_about = open;
+    }
+}
+
+#[cfg(target_os = "android")]
+impl UtApp {
+    fn draw_mobile(&mut self, ctx: &egui::Context, sim_frame: &SimFrame) {
+        egui::TopBottomPanel::top("mobile_header")
+            .exact_height(58.0)
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.heading("UTX");
+                    ui.separator();
+                    ui.label(format!("{:?}", self.state.mode));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add_sized([80.0, 42.0], egui::Button::new(if self.state.freeze_ascan { "Lanjut" } else { "Freeze" })).clicked() {
+                            self.state.freeze_ascan = !self.state.freeze_ascan;
+                        }
+                    });
+                });
+            });
+
+        egui::TopBottomPanel::bottom("mobile_navigation")
+            .exact_height(70.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let width = (ui.available_width() - 16.0) / 3.0;
+                    for (tab, label) in [(0, "Scan"), (1, "Alat"), (2, "Pengaturan")] {
+                        if ui.add_sized([width, 54.0], egui::Button::new(label).selected(self.mobile_tab == tab)).clicked() {
+                            self.mobile_tab = tab;
+                        }
+                    }
+                });
+            });
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            match self.mobile_tab {
+                0 => {
+                    ui.horizontal(|ui| {
+                        if ui.button("Kalibrasi otomatis").clicked() {
+                            self.state.auto_calibrate_probe();
+                            self.mark_dirty();
+                        }
+                        ui.label(if self.state.calibration_is_valid() { "Terkalibrasi" } else { "Perlu kalibrasi" });
+                    });
+                    ui.separator();
+                    if self.state.mode == SimMode::Paut {
+                        egui::ScrollArea::both().show(ui, |ui| {
+                            if draw_omniscan_workspace(ui, &mut self.state, &self.cached_paut) { self.mark_dirty(); }
+                        });
+                    } else {
+                        self.draw_center_viewport(ui, sim_frame);
+                    }
+                }
+                1 => {
+                    egui::ScrollArea::both().show(ui, |ui| {
+                        self.draw_right_xt_dock(ui, sim_frame);
+                    });
+                }
+                _ => {
+                    egui::ComboBox::from_id_salt("mobile_settings_section")
+                        .selected_text(match self.state.left_drawer {
+                            LeftDrawerTab::ProbeAndWedge => "Probe dan wedge",
+                            LeftDrawerTab::SpecimenAndMaterial => "Benda uji dan material",
+                            LeftDrawerTab::DefectAndCorrosion => "Cacat dan korosi",
+                            LeftDrawerTab::Instructor => "Instruktur",
+                            LeftDrawerTab::TrainingGuide => "Panduan latihan",
+                            LeftDrawerTab::AdvancedPhysics => "Fisika lanjutan",
+                            _ => "Probe dan wedge",
+                        })
+                        .show_ui(ui, |ui| {
+                            for (section, label) in [
+                                (LeftDrawerTab::ProbeAndWedge, "Probe dan wedge"),
+                                (LeftDrawerTab::SpecimenAndMaterial, "Benda uji dan material"),
+                                (LeftDrawerTab::DefectAndCorrosion, "Cacat dan korosi"),
+                                (LeftDrawerTab::Instructor, "Instruktur"),
+                                (LeftDrawerTab::TrainingGuide, "Panduan latihan"),
+                                (LeftDrawerTab::AdvancedPhysics, "Fisika lanjutan"),
+                            ] {
+                                ui.selectable_value(&mut self.state.left_drawer, section, label);
+                            }
+                        });
+                    if self.state.left_drawer == LeftDrawerTab::None {
+                        self.state.left_drawer = LeftDrawerTab::ProbeAndWedge;
+                    }
+                    ui.separator();
+                    self.draw_left_inspector_drawer(ui, sim_frame);
+                }
+            }
+        });
     }
 }

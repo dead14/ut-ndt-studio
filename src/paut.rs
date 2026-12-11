@@ -172,7 +172,13 @@ pub fn compute_paut_frame(state: &SimState) -> PautFrame {
     let step = p.angle_step_deg.clamp(0.5, 5.0);
     let law_count = (((end - start) / step).floor() as usize + 1).clamp(2, 64);
     let law_angles: Vec<f32> = (0..law_count)
-        .map(|i| (start + i as f32 * step).min(end))
+        .map(|i| {
+            if p.scan_type == PautScanType::Linear {
+                p.selected_angle_deg.clamp(start, end)
+            } else {
+                (start + i as f32 * step).min(end)
+            }
+        })
         .collect();
     let selected_angle = p.selected_angle_deg.clamp(start, end);
 
@@ -192,24 +198,37 @@ pub fn compute_paut_frame(state: &SimState) -> PautFrame {
     let mut max_surface = selected.amp_gate_surf_mm;
 
     let mut sscan = Vec::with_capacity(law_count);
-    for &angle in &law_angles {
-        let ls = law_state(state, angle, p.scan_cursor_mm, p.index_cursor_mm);
+    for (law_index, &angle) in law_angles.iter().enumerate() {
+        let shift = match p.scan_type {
+            PautScanType::Linear | PautScanType::Compound => {
+                let available = p.elements.saturating_sub(p.aperture) as f32;
+                let first = p.first_element.saturating_sub(1) as f32;
+                let element = first + available * law_index as f32 / (law_count - 1) as f32;
+                (element - p.elements as f32 * 0.5) * 0.6
+            }
+            _ => 0.0,
+        };
+        let index = p.index_cursor_mm + shift;
+        let ls = law_state(state, angle, p.scan_cursor_mm, index);
         let frame = simulate_at(&ls, ls.scan_pos_mm, false);
-        if frame.amp_gate_peak_pct > max_amp {
-            max_amp = frame.amp_gate_peak_pct;
-            max_depth = frame.amp_gate_depth_mm;
-            max_path = frame.amp_gate_path_mm;
-            max_surface = frame.amp_gate_surf_mm;
-        }
         let mut wave = sample_waveform(&frame.waveform, IMAGE_SAMPLES);
-        inject_paut_defect_echoes(state, p.scan_cursor_mm, p.index_cursor_mm, angle, &mut wave);
+        inject_paut_defect_echoes(state, p.scan_cursor_mm, index, angle, &mut wave);
         sscan.push(wave);
     }
 
     let mut bscan = Vec::with_capacity(BSCAN_LINES);
+    let acquired_until = p.acquired_until_mm.unwrap_or(if p.data_complete {
+        p.scan_end_mm
+    } else {
+        p.scan_cursor_mm
+    });
     for i in 0..BSCAN_LINES {
         let scan = p.scan_start_mm
             + (p.scan_end_mm - p.scan_start_mm) * i as f32 / (BSCAN_LINES - 1) as f32;
+        if !p.data_complete && scan > acquired_until {
+            bscan.push(vec![0.0; IMAGE_SAMPLES]);
+            continue;
+        }
         let bs = law_state(state, selected_angle, scan, p.index_cursor_mm);
         let frame = simulate_at(&bs, bs.scan_pos_mm, false);
         let mut wave = sample_waveform(&frame.waveform, IMAGE_SAMPLES);
@@ -232,7 +251,7 @@ pub fn compute_paut_frame(state: &SimState) -> PautFrame {
             // During encoded acquisition, only reveal columns already crossed by the
             // scanner. This makes Clear / Replay build the C-scan from real motion
             // instead of showing a precomputed finished map.
-            if !p.data_complete && scan > p.scan_cursor_mm {
+            if !p.data_complete && scan > acquired_until {
                 continue;
             }
             let mut amp = 1.5 + 4.0 * deterministic_noise(ix, iy, state.live_time_s as f32);
@@ -241,9 +260,13 @@ pub fn compute_paut_frame(state: &SimState) -> PautFrame {
                 let s = scan.rem_euclid(circ);
                 let ds0 = (s - d.circ_start_mm.rem_euclid(circ)).rem_euclid(circ);
                 let in_scan = ds0 <= d.circ_length_mm.max(1.0);
+                let path = c[1].abs() / p.selected_angle_deg.to_radians().cos().abs().max(0.12);
+                let in_gate = !state.amp_gate.enabled
+                    || (path >= state.amp_gate.start_mm
+                        && path <= state.amp_gate.start_mm + state.amp_gate.width_mm);
                 let index_sigma = (d.size_mm.max(2.0) + d.segments.len() as f32 * 2.0).max(5.0);
                 let index_factor = (-(index - c[0]).powi(2) / (2.0 * index_sigma.powi(2))).exp();
-                if in_scan {
+                if in_scan && in_gate {
                     let orientation = state
                         .advanced
                         .probe_skew_deg
@@ -583,6 +606,30 @@ fn draw_sscan(p: &egui::Painter, rect: Rect, state: &SimState, frame: &PautFrame
 }
 
 fn draw_readings(ui: &mut egui::Ui, state: &SimState, frame: &PautFrame) {
+    let indication_detected = frame.max_amp_pct >= state.amp_gate.level_pct;
+    let reading = |value: f32| {
+        if indication_detected {
+            format!("{value:.2} mm")
+        } else {
+            "—".to_owned()
+        }
+    };
+    let acquired_until = state
+        .paut
+        .acquired_until_mm
+        .unwrap_or(if state.paut.data_complete {
+            state.paut.scan_end_mm
+        } else {
+            state.paut.scan_cursor_mm
+        });
+    let recorded_pct = if state.paut.data_complete {
+        100.0
+    } else {
+        100.0
+            * ((acquired_until - state.paut.scan_start_mm)
+                / (state.paut.scan_end_mm - state.paut.scan_start_mm).max(1.0))
+            .clamp(0.0, 1.0)
+    };
     ui.heading("READINGS");
     ui.separator();
     for (key, value, color) in [
@@ -593,17 +640,17 @@ fn draw_readings(ui: &mut egui::Ui, state: &SimState, frame: &PautFrame) {
         ),
         (
             "DA",
-            format!("{:.2} mm", frame.max_depth_mm),
+            reading(frame.max_depth_mm),
             Color32::from_rgb(93, 208, 255),
         ),
         (
             "PA",
-            format!("{:.2} mm", frame.max_sound_path_mm),
+            reading(frame.max_sound_path_mm),
             Color32::from_rgb(93, 208, 255),
         ),
         (
             "SA",
-            format!("{:.2} mm", frame.max_surface_mm),
+            reading(frame.max_surface_mm),
             Color32::from_rgb(93, 208, 255),
         ),
         (
@@ -612,7 +659,12 @@ fn draw_readings(ui: &mut egui::Ui, state: &SimState, frame: &PautFrame) {
             Color32::from_rgb(135, 239, 155),
         ),
         (
-            "Coverage",
+            "Recorded",
+            format!("{recorded_pct:.0}%"),
+            Color32::from_rgb(135, 239, 155),
+        ),
+        (
+            "Est. beam",
             format!("{:.0}%", frame.coverage_pct),
             Color32::from_rgb(135, 239, 155),
         ),
@@ -848,17 +900,40 @@ pub fn draw_omniscan_workspace(ui: &mut egui::Ui, state: &mut SimState, frame: &
             ui.horizontal(|ui| {
                 let play = if state.paut.acquisition_running {
                     "⏸ Pause"
+                } else if state.paut.data_complete {
+                    "▶ New scan"
+                } else if state
+                    .paut
+                    .acquired_until_mm
+                    .unwrap_or(state.paut.scan_start_mm)
+                    > state.paut.scan_start_mm
+                {
+                    "▶ Continue"
                 } else {
-                    "▶ Acquire"
+                    "▶ Start scan"
                 };
                 if ui.button(play).clicked() {
-                    state.paut.acquisition_running = !state.paut.acquisition_running;
+                    if state.paut.data_complete {
+                        state.paut.scan_cursor_mm = state.paut.scan_start_mm;
+                        state.paut.acquired_until_mm = Some(state.paut.scan_start_mm - 0.01);
+                        state.paut.data_complete = false;
+                        state.paut.acquisition_running = true;
+                    } else {
+                        state.paut.acquisition_running = !state.paut.acquisition_running;
+                        if state.paut.acquisition_running {
+                            state.paut.scan_cursor_mm = state
+                                .paut
+                                .acquired_until_mm
+                                .unwrap_or(state.paut.scan_start_mm);
+                        }
+                    }
                     changed = true;
                 }
-                if ui.button("⟳ Clear / Replay").clicked() {
+                if ui.button("⟳ Reset scan").clicked() {
                     state.paut.scan_cursor_mm = state.paut.scan_start_mm;
+                    state.paut.acquired_until_mm = Some(state.paut.scan_start_mm - 0.01);
                     state.paut.data_complete = false;
-                    state.paut.acquisition_running = true;
+                    state.paut.acquisition_running = false;
                     changed = true;
                 }
                 if ui.button("Auto 80%").clicked() {
@@ -889,12 +964,7 @@ pub fn draw_omniscan_workspace(ui: &mut egui::Ui, state: &mut SimState, frame: &
 
 pub fn draw_paut_controls(ui: &mut egui::Ui, state: &mut SimState) -> bool {
     let mut changed = false;
-    ui.heading("OmniScan X3 • PAUT Setup");
-    ui.label(
-        egui::RichText::new("Focal law → calibration → acquisition → analysis")
-            .small()
-            .weak(),
-    );
+    ui.heading("PAUT setup");
     ui.separator();
 
     egui::ComboBox::from_label("Law configuration")
@@ -934,12 +1004,22 @@ pub fn draw_paut_controls(ui: &mut egui::Ui, state: &mut SimState) -> bool {
             .add(egui::Slider::new(&mut state.paut.elements, 16..=128).text("Elements"))
             .changed();
         changed |= ui
-            .add(egui::Slider::new(&mut state.paut.first_element, 1..=64).text("First element"))
+            .add(
+                egui::Slider::new(
+                    &mut state.paut.first_element,
+                    1..=state.paut.elements - state.paut.aperture.min(state.paut.elements) + 1,
+                )
+                .text("First element"),
+            )
             .changed();
         changed |= ui
             .add(egui::Slider::new(&mut state.paut.aperture, 4..=64).text("Active aperture"))
             .changed();
         state.paut.aperture = state.paut.aperture.min(state.paut.elements);
+        state.paut.first_element = state
+            .paut
+            .first_element
+            .min(state.paut.elements - state.paut.aperture + 1);
         changed |= ui
             .add(egui::Slider::new(&mut state.frequency_mhz, 1.0..=15.0).text("Frequency MHz"))
             .changed();
@@ -1019,9 +1099,6 @@ pub fn draw_paut_controls(ui: &mut egui::Ui, state: &mut SimState) -> bool {
             .add(egui::Slider::new(&mut state.amp_gate.level_pct, 2.0..=95.0).text("Gate A level"))
             .changed();
         changed |= ui
-            .checkbox(&mut state.paut.gate_i_enabled, "Interface Gate I")
-            .changed();
-        changed |= ui
             .add(
                 egui::Slider::new(&mut state.paut.palette_start_pct, 0.0..=80.0)
                     .text("Palette start"),
@@ -1036,20 +1113,9 @@ pub fn draw_paut_controls(ui: &mut egui::Ui, state: &mut SimState) -> bool {
     });
     if state.paut.scan_type == PautScanType::Tfm || state.paut.layout == PautLayout::Tfm {
         ui.collapsing("FMC / TFM", |ui| {
-            egui::ComboBox::from_label("Wave set")
-                .selected_text(state.paut.tfm_wave_set.label())
-                .show_ui(ui, |ui| {
-                    for wave in [
-                        TfmWaveSet::Ll,
-                        TfmWaveSet::Tt,
-                        TfmWaveSet::Tttt,
-                        TfmWaveSet::Ttt,
-                    ] {
-                        changed |= ui
-                            .selectable_value(&mut state.paut.tfm_wave_set, wave, wave.label())
-                            .changed();
-                    }
-                });
+            ui.label(
+                "Geometry illustration. FMC capture and wave-set reconstruction are not simulated.",
+            );
             changed |= ui
                 .checkbox(&mut state.paut.tfm_envelope, "Live envelope processing")
                 .changed();
@@ -1057,12 +1123,12 @@ pub fn draw_paut_controls(ui: &mut egui::Ui, state: &mut SimState) -> bool {
     }
     ui.separator();
     ui.horizontal(|ui| {
-        if ui.button("Calibrate Velocity").clicked() {
+        if ui.button("Calibrate velocity").clicked() {
             state.velocity_ms = state.true_material_vel_ms();
             state.status_notice = "PAUT velocity calibration applied".into();
             changed = true;
         }
-        if ui.button("Wedge Delay").clicked() {
+        if ui.button("Calibrate wedge delay").clicked() {
             state.zero_offset_us = state.true_wedge_delay_us();
             state.status_notice = "PAUT wedge-delay calibration applied".into();
             changed = true;
@@ -1111,5 +1177,38 @@ mod tests {
             .cscan
             .iter()
             .any(|row| row[1..].iter().any(|&v| v > 0.0)));
+    }
+
+    #[test]
+    fn new_lab_has_no_encoded_data_and_review_does_not_acquire() {
+        let mut state = SimState::default();
+        state.setup_training_stage(7);
+        assert!(!state.paut.acquisition_running);
+        assert!(!state.paut.data_complete);
+        assert!(compute_paut_frame(&state)
+            .cscan
+            .iter()
+            .flatten()
+            .all(|value| *value == 0.0));
+
+        state.paut.acquired_until_mm = Some(0.0);
+        let acquired = compute_paut_frame(&state).cscan;
+        state.paut.scan_cursor_mm = state.paut.scan_end_mm;
+        assert_eq!(acquired, compute_paut_frame(&state).cscan);
+    }
+
+    #[test]
+    fn linear_laws_sweep_aperture_while_sectorial_laws_sweep_angle() {
+        let mut state = SimState::default();
+        state.setup_training_stage(7);
+        let sectorial = compute_paut_frame(&state);
+        state.paut.scan_type = PautScanType::Linear;
+        let linear = compute_paut_frame(&state);
+        assert_ne!(sectorial.law_angles, linear.law_angles);
+        assert!(linear
+            .law_angles
+            .iter()
+            .all(|angle| *angle == linear.law_angles[0]));
+        assert_ne!(sectorial.sscan, linear.sscan);
     }
 }

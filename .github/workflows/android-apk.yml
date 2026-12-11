@@ -1,0 +1,28 @@
+name: Android APK
+
+on:
+  push:
+    branches: [android/apk]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-apk
+        run: cargo install cargo-apk --locked
+      - name: Build APK
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: cargo apk build --lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UTX-Android-APK
+          path: target/debug/apk/*.apk
+          if-no-files-found: error

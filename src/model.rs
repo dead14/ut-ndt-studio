@@ -22,6 +22,12 @@ mod tests {
         assert!(!state.calibration_is_valid());
         state.auto_calibrate_probe();
         assert!(state.calibration_is_valid());
+        state.zero_offset_us += 0.1;
+        assert!(!state.calibration_is_valid());
+        state.auto_calibrate_probe();
+        state.velocity_ms += 10.0;
+        assert!(!state.calibration_is_valid());
+        state.auto_calibrate_probe();
 
         state.apply_probe_preset(ProbeCatalogId::OlympusA109S);
         assert!(!state.calibration_is_valid());
@@ -30,6 +36,20 @@ mod tests {
 
         state.advanced.temperature_c += 8.0;
         assert!(!state.calibration_is_valid());
+    }
+
+    #[test]
+    fn reopening_workspaces_preserves_inspection_setup() {
+        let mut state = SimState::default();
+        state.open_paut_workspace();
+        assert_eq!(state.probe_id, ProbeCatalogId::PautArray64);
+        state.paut.focus_depth_mm = 30.0;
+        state.open_tofd_workspace();
+        state.tx_x_mm = -42.0;
+        state.open_paut_workspace();
+        assert_eq!(state.paut.focus_depth_mm, 30.0);
+        state.open_tofd_workspace();
+        assert_eq!(state.tx_x_mm, -42.0);
     }
 
     #[test]
@@ -245,6 +265,8 @@ pub struct PautSettings {
     pub index_cursor_mm: f32,
     pub acquisition_running: bool,
     pub data_complete: bool,
+    #[serde(default)]
+    pub acquired_until_mm: Option<f32>,
     pub merged_bscan: bool,
     pub gate_i_enabled: bool,
     pub gate_i_start_mm: f32,
@@ -276,8 +298,9 @@ impl Default for PautSettings {
             index_resolution_mm: 2.0,
             scan_cursor_mm: 0.0,
             index_cursor_mm: 25.0,
-            acquisition_running: true,
-            data_complete: true,
+            acquisition_running: false,
+            data_complete: false,
+            acquired_until_mm: Some(-80.01),
             merged_bscan: true,
             gate_i_enabled: true,
             gate_i_start_mm: 0.5,
@@ -719,6 +742,10 @@ pub struct AutoCalState {
     #[serde(default)]
     pub calibrated_true_velocity_ms: Option<f32>,
     #[serde(default)]
+    pub calibrated_instrument_velocity_ms: Option<f32>,
+    #[serde(default)]
+    pub calibrated_instrument_zero_us: Option<f32>,
+    #[serde(default)]
     pub automatic: bool,
 }
 
@@ -742,6 +769,8 @@ impl Default for AutoCalState {
             calibrated_true_angle_deg: None,
             calibrated_true_delay_us: None,
             calibrated_true_velocity_ms: None,
+            calibrated_instrument_velocity_ms: None,
+            calibrated_instrument_zero_us: None,
             automatic: false,
         }
     }
@@ -805,6 +834,10 @@ pub struct SimState {
     pub advanced: AdvancedPhysics,
     #[serde(default)]
     pub paut: PautSettings,
+    #[serde(default)]
+    pub paut_opened: bool,
+    #[serde(default)]
+    pub tofd_opened: bool,
     pub mode: SimMode,
     pub cal_block: CalBlock,
     /// V1 block options: flat 25mm thickness, open Ø50mm hole vs Perspex insert, or flipped bottom face
@@ -972,6 +1005,8 @@ impl Default for SimState {
             theme: ThemeMode::Dark,
             advanced: AdvancedPhysics::default(),
             paut: PautSettings::default(),
+            paut_opened: false,
+            tofd_opened: false,
             mode: SimMode::Manual,
             cal_block: CalBlock::None,
             v1_flat_25mm: false,
@@ -991,7 +1026,7 @@ impl Default for SimState {
             coating_thickness_mm: 0.0,
 
             probe_id: ProbeCatalogId::OlympusA540S_60,
-            crystal_dia_mm: 10.0,
+            crystal_dia_mm: 12.7,
             probe_bandwidth_pct: 62.0,
             wedge_shoe: WedgeShoe::Rexolite60,
             fine_angle_offset_deg: 0.0,
@@ -1015,7 +1050,7 @@ impl Default for SimState {
             zero_offset_us: 0.0, // Uncalibrated initial Zero (real Rexolite60 wedge delay is 7.85 µs)
             inst_angle_deg: 60.0,
             inst_thickness_mm: wt,
-            frequency_mhz: 4.0,
+            frequency_mhz: 2.25,
             prf_hz: 120,
             pulser_voltage_v: 200.0,
             damping_ohm: 150,
@@ -1104,6 +1139,27 @@ impl Default for SimState {
 }
 
 impl SimState {
+    pub fn open_paut_workspace(&mut self) {
+        if !self.paut_opened {
+            self.setup_training_stage(7);
+        } else {
+            self.mode = SimMode::Paut;
+            self.show_ut_set = false;
+            self.left_drawer = LeftDrawerTab::None;
+        }
+    }
+
+    pub fn open_tofd_workspace(&mut self) {
+        if !self.tofd_opened {
+            let half = self.tofd_optimal_pcs_mm() * 0.5;
+            self.tx_x_mm = -half;
+            self.rx_x_mm = half;
+            self.tofd_opened = true;
+        }
+        self.mode = SimMode::Tofd;
+        self.cal_block = CalBlock::None;
+        self.viewport_layout = ViewportLayout::Full2d;
+    }
     /// Material currently under the transducer (Calibration blocks have their own certified alloys!)
     pub fn active_material(&self) -> SpecMaterial {
         match self.cal_block {
@@ -1183,6 +1239,14 @@ impl SimState {
                 .auto_cal
                 .calibrated_true_velocity_ms
                 .is_some_and(|value| (value - self.true_material_vel_ms()).abs() <= 12.0)
+            && self
+                .auto_cal
+                .calibrated_instrument_velocity_ms
+                .map_or(true, |value| (value - self.velocity_ms).abs() <= 1.0)
+            && self
+                .auto_cal
+                .calibrated_instrument_zero_us
+                .map_or(true, |value| (value - self.zero_offset_us).abs() <= 0.01)
     }
 
     pub fn calibration_is_valid(&self) -> bool {
@@ -1215,6 +1279,8 @@ impl SimState {
         self.auto_cal.calibrated_true_angle_deg = Some(self.true_beam_angle_deg());
         self.auto_cal.calibrated_true_delay_us = Some(self.true_wedge_delay_us());
         self.auto_cal.calibrated_true_velocity_ms = Some(self.true_material_vel_ms());
+        self.auto_cal.calibrated_instrument_velocity_ms = Some(self.velocity_ms);
+        self.auto_cal.calibrated_instrument_zero_us = Some(self.zero_offset_us);
         self.auto_cal.automatic = automatic;
     }
 
@@ -1793,16 +1859,6 @@ impl SimState {
                 self.gain_db = 38.0;
                 self.show_bscan_strip = true;
                 self.bscan_trace.clear();
-                for k in 0..=42 {
-                    let x = -102.0 + k as f32 * 4.8;
-                    let (bw, fbh, _) = crate::physics::corrosion_block_profile_at(x);
-                    let thk = fbh.map(|(d, _, _)| d).unwrap_or(bw);
-                    self.bscan_trace.push(BscanSample {
-                        x_mm: x,
-                        thickness_mm: thk,
-                        amp_pct: 75.0,
-                    });
-                }
                 self.amp_gate = Gate {
                     start_mm: 4.0,
                     width_mm: 22.0,
@@ -1870,21 +1926,22 @@ impl SimState {
             }
             7 => {
                 self.mode = SimMode::Paut;
+                self.paut_opened = true;
                 self.cal_block = CalBlock::None;
                 self.specimen_3d = Specimen3D::PipeWeld;
                 self.material = SpecMaterial::CarbonSteel1018;
-                self.apply_probe_preset(ProbeCatalogId::OlympusA540S_60);
+                self.apply_probe_preset(ProbeCatalogId::PautArray64);
                 self.velocity_ms = self.true_material_vel_ms();
                 self.zero_offset_us = self.true_wedge_delay_us();
                 self.range_mm = 100.0;
                 self.gain_db = 36.0;
                 self.show_ut_set = false;
-                self.left_drawer = LeftDrawerTab::AdvancedPhysics;
+                self.left_drawer = LeftDrawerTab::None;
                 self.paut = PautSettings::default();
-                self.paut.scan_cursor_mm = 25.0;
+                self.paut.scan_cursor_mm = self.paut.scan_start_mm;
                 self.paut.index_cursor_mm = -11.2;
                 self.tx_x_mm = -11.2;
-                self.scan_pos_mm = 25.0;
+                self.scan_pos_mm = self.paut.scan_start_mm;
                 self.amp_gate = Gate {
                     start_mm: 5.0,
                     width_mm: 60.0,

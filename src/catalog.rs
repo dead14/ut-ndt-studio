@@ -371,19 +371,20 @@ impl WedgeShoe {
 pub enum ProbeCatalogId {
     OlympusA109S,     // 5.0 MHz, Ø12.7 mm Contact 0°
     OlympusA106S,     // 2.25 MHz, Ø12.7 mm Contact 0°
-    OlympusV103,      // 1.0 MHz, Ø25.4 mm Large Contact 0°
+    OlympusV103,      // 1.0 MHz, Ø12.7 mm Contact 0°
     OlympusV202Delay, // 10.0 MHz, Ø6.35 mm Precision Delay Line
     OlympusD790Dual,  // 5.0 MHz, Ø11.0 mm Dual-Element Corrosion/Thickness
-    OlympusA540S_45,  // 4.0 MHz, Ø10.0 mm + ABWM-45° Rexolite
-    OlympusA540S_60,  // 4.0 MHz, Ø10.0 mm + ABWM-60° Rexolite
-    OlympusA540S_70,  // 4.0 MHz, Ø10.0 mm + ABWM-70° Rexolite
-    OlympusA550SMini, // 5.0 MHz, Ø6.35 mm Miniature + ABWS-60°
+    OlympusA540S_45,  // 2.25 MHz, Ø12.7 mm + ABWM-45° Rexolite
+    OlympusA540S_60,  // 2.25 MHz, Ø12.7 mm + ABWM-60° Rexolite
+    OlympusA540S_70,  // 2.25 MHz, Ø12.7 mm + ABWM-70° Rexolite
+    OlympusA550SMini, // 3.5 MHz, Ø9.5 mm Miniature + ABWS-60°
     OlympusA430SAws,  // 2.25 MHz, 16x16 mm AWS Weld + ABWM-60°
+    PautArray64,      // Generic 64-element phased-array training probe
     CustomProbe,
 }
 
 impl ProbeCatalogId {
-    pub fn all_presets() -> [Self; 10] {
+    pub fn all_presets() -> [Self; 11] {
         [
             Self::OlympusA109S,
             Self::OlympusA106S,
@@ -395,6 +396,7 @@ impl ProbeCatalogId {
             Self::OlympusA540S_70,
             Self::OlympusA550SMini,
             Self::OlympusA430SAws,
+            Self::PautArray64,
         ]
     }
 
@@ -402,14 +404,15 @@ impl ProbeCatalogId {
         match self {
             Self::OlympusA109S => "A109S — 5 MHz Ø12.7mm Contact (No Wedge)",
             Self::OlympusA106S => "A106S — 2.25 MHz Ø12.7mm Contact (SS/Coarse)",
-            Self::OlympusV103 => "V103 — 1.0 MHz Ø25.4mm Deep Penetration",
+            Self::OlympusV103 => "V103 — 1.0 MHz Ø12.7mm Contact",
             Self::OlympusV202Delay => "V202 + DLH-1 — 10 MHz Ø6.35mm Delay Line",
             Self::OlympusD790Dual => "D790-SM — 5 MHz Ø11mm Dual TR (Corrosion)",
-            Self::OlympusA540S_45 => "A540S + ABWM-45° — 4 MHz Ø10mm Shear",
-            Self::OlympusA540S_60 => "A540S + ABWM-60° — 4 MHz Ø10mm Shear",
-            Self::OlympusA540S_70 => "A540S + ABWM-70° — 4 MHz Ø10mm Shear",
-            Self::OlympusA550SMini => "A550S Mini + ABWS-60° — 5 MHz Ø6.35mm",
+            Self::OlympusA540S_45 => "A540S + ABWM-45° — 2.25 MHz Ø12.7mm Shear",
+            Self::OlympusA540S_60 => "A540S + ABWM-60° — 2.25 MHz Ø12.7mm Shear",
+            Self::OlympusA540S_70 => "A540S + ABWM-70° — 2.25 MHz Ø12.7mm Shear",
+            Self::OlympusA550SMini => "A550S Mini + ABWS-60° — 3.5 MHz Ø9.5mm",
             Self::OlympusA430SAws => "A430S AWS + ABWM-60° — 2.25 MHz 16mm Sq",
+            Self::PautArray64 => "PA64 training array — 64 elements, 0.6mm pitch",
             Self::CustomProbe => "Custom Transducer & Shoe Setup",
         }
     }
@@ -419,14 +422,15 @@ impl ProbeCatalogId {
         match self {
             Self::OlympusA109S => (5.0, 12.7, 65.0, WedgeShoe::NoneDirect),
             Self::OlympusA106S => (2.25, 12.7, 60.0, WedgeShoe::NoneDirect),
-            Self::OlympusV103 => (1.0, 25.4, 55.0, WedgeShoe::NoneDirect),
+            Self::OlympusV103 => (1.0, 12.7, 55.0, WedgeShoe::NoneDirect),
             Self::OlympusV202Delay => (10.0, 6.35, 80.0, WedgeShoe::DelayLine10mm),
             Self::OlympusD790Dual => (5.0, 11.0, 72.0, WedgeShoe::DualRoof6Deg),
-            Self::OlympusA540S_45 => (4.0, 10.0, 62.0, WedgeShoe::Rexolite45),
-            Self::OlympusA540S_60 => (4.0, 10.0, 62.0, WedgeShoe::Rexolite60),
-            Self::OlympusA540S_70 => (4.0, 10.0, 62.0, WedgeShoe::Rexolite70),
-            Self::OlympusA550SMini => (5.0, 6.35, 70.0, WedgeShoe::Rexolite60),
+            Self::OlympusA540S_45 => (2.25, 12.7, 62.0, WedgeShoe::Rexolite45),
+            Self::OlympusA540S_60 => (2.25, 12.7, 62.0, WedgeShoe::Rexolite60),
+            Self::OlympusA540S_70 => (2.25, 12.7, 62.0, WedgeShoe::Rexolite70),
+            Self::OlympusA550SMini => (3.5, 9.5, 70.0, WedgeShoe::Rexolite60),
             Self::OlympusA430SAws => (2.25, 16.0, 55.0, WedgeShoe::Rexolite60),
+            Self::PautArray64 => (5.0, 9.6, 65.0, WedgeShoe::Rexolite60),
             Self::CustomProbe => (4.0, 10.0, 62.0, WedgeShoe::Rexolite60),
         }
     }

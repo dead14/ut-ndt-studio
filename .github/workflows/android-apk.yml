@@ -45,6 +45,7 @@ jobs:
             adb shell monkey -p com.dead14.utx 1
             sleep 15
             adb shell pidof com.dead14.utx
+            adb logcat -d -v brief > utx-logcat.txt
             adb shell screencap -p /sdcard/utx.png
             adb pull /sdcard/utx.png utx-android.png
             adb shell input tap 160 555
@@ -63,4 +64,5 @@ jobs:
             utx-android.png
             utx-alat.png
             utx-pengaturan.png
+            utx-logcat.txt
           if-no-files-found: ignore

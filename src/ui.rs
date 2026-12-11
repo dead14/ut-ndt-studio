@@ -316,6 +316,9 @@ impl eframe::App for UtApp {
                 }
                 self.strip_dirty = true;
             }
+            #[cfg(target_os = "android")]
+            ctx.request_repaint_after(Duration::from_millis(100));
+            #[cfg(not(target_os = "android"))]
             ctx.request_repaint_after(Duration::from_millis(16));
         }
 

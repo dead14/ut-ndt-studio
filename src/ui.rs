@@ -54,6 +54,8 @@ pub struct UtApp {
     pub mobile_tab: u8,
     #[cfg(target_os = "android")]
     pub mobile_visual_2d: bool,
+    #[cfg(target_os = "android")]
+    pub mobile_full_instrument: bool,
 }
 
 impl UtApp {
@@ -82,6 +84,8 @@ impl UtApp {
             mobile_tab: 0,
             #[cfg(target_os = "android")]
             mobile_visual_2d: false,
+            #[cfg(target_os = "android")]
+            mobile_full_instrument: false,
         }
     }
 
@@ -3660,8 +3664,40 @@ impl UtApp {
                     });
                 }
                 1 => {
-                    egui::ScrollArea::both().show(ui, |ui| {
-                        self.draw_right_xt_dock(ui, sim_frame);
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.heading("Kontrol alat");
+                        ui.label("Atur instrumen dengan sentuhan.");
+                        ui.add_space(10.0);
+                        ui.checkbox(&mut self.mobile_full_instrument, "Tampilkan replika alat lengkap");
+                        ui.separator();
+                        if self.mobile_full_instrument {
+                            ui.label("Geser ke samping untuk melihat seluruh tombol.");
+                            egui::ScrollArea::horizontal().show(ui, |ui| self.draw_right_xt_dock(ui, sim_frame));
+                        } else {
+                            let mut dirty = false;
+                            ui.label("Gain");
+                            dirty |= ui.add(egui::Slider::new(&mut self.state.gain_db, 0.0..=110.0).suffix(" dB")).changed();
+                            ui.label("Rentang");
+                            dirty |= ui.add(egui::Slider::new(&mut self.state.range_mm, 10.0..=500.0).suffix(" mm")).changed();
+                            ui.separator();
+                            ui.label(egui::RichText::new("Gate A").strong());
+                            let range = self.state.range_mm;
+                            dirty |= ui.checkbox(&mut self.state.amp_gate.enabled, "Aktifkan Gate A").changed();
+                            ui.label("Mulai");
+                            dirty |= ui.add(egui::Slider::new(&mut self.state.amp_gate.start_mm, 0.0..=range).suffix(" mm")).changed();
+                            ui.label("Lebar");
+                            dirty |= ui.add(egui::Slider::new(&mut self.state.amp_gate.width_mm, 1.0..=range).suffix(" mm")).changed();
+                            ui.label("Ambang");
+                            dirty |= ui.add(egui::Slider::new(&mut self.state.amp_gate.level_pct, 0.0..=100.0).suffix(" %")).changed();
+                            ui.separator();
+                            dirty |= ui.checkbox(&mut self.state.peak_memory, "Simpan puncak sinyal").changed();
+                            dirty |= ui.checkbox(&mut self.state.freeze_ascan, "Bekukan A-Scan").changed();
+                            if ui.add_sized([ui.available_width(), 48.0], egui::Button::new("Kalibrasi probe otomatis")).clicked() {
+                                self.state.auto_calibrate_probe();
+                                dirty = true;
+                            }
+                            if dirty { self.mark_dirty(); }
+                        }
                     });
                 }
                 _ => {
